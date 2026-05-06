@@ -1,0 +1,305 @@
+- generic [ref=e3]:
+  - banner [ref=e4]:
+    - generic [ref=e5]:
+      - img [ref=e7]
+      - generic [ref=e10]:
+        - strong [ref=e11]: Research Command Center 2.0
+        - generic [ref=e12]: Local-first knowledge OS
+    - navigation [ref=e13]:
+      - button "Notebook" [active] [ref=e14] [cursor=pointer]:
+        - img [ref=e15]
+        - generic [ref=e23]: Notebook
+      - button "Reader" [ref=e24] [cursor=pointer]:
+        - img [ref=e25]
+        - generic [ref=e27]: Reader
+      - button "Graph" [ref=e28] [cursor=pointer]:
+        - img [ref=e29]
+        - generic [ref=e34]: Graph
+      - button "Outputs" [ref=e35] [cursor=pointer]:
+        - img [ref=e36]
+        - generic [ref=e41]: Outputs
+      - button "Agents" [ref=e42] [cursor=pointer]:
+        - img [ref=e43]
+        - generic [ref=e46]: Agents
+      - button "Evidence" [ref=e47] [cursor=pointer]:
+        - img [ref=e48]
+        - generic [ref=e52]: Evidence
+      - button "Learning" [ref=e53] [cursor=pointer]:
+        - img [ref=e54]
+        - generic [ref=e57]: Learning
+      - button "Canvas" [ref=e58] [cursor=pointer]:
+        - img [ref=e59]
+        - generic [ref=e61]: Canvas
+      - button "Settings" [ref=e62] [cursor=pointer]:
+        - img [ref=e63]
+        - generic [ref=e66]: Settings
+    - generic [ref=e67]:
+      - button "Attach note to current app context" [ref=e68] [cursor=pointer]:
+        - img [ref=e69]
+      - button "Highlight selected text anywhere in the app" [ref=e72] [cursor=pointer]:
+        - img [ref=e73]
+      - button "Create markup on current surface" [ref=e76] [cursor=pointer]:
+        - img [ref=e77]
+    - generic [ref=e81]:
+      - button "Create project" [ref=e82] [cursor=pointer]:
+        - img [ref=e83]
+      - combobox [ref=e84]:
+        - option "Research Command Center Demo" [selected]
+  - main [ref=e85]:
+    - complementary [ref=e86]:
+      - generic [ref=e87]:
+        - generic [ref=e88]:
+          - img [ref=e89]
+          - generic [ref=e93]: Research Command Center Demo
+          - button "Refresh" [ref=e94] [cursor=pointer]:
+            - img [ref=e95]
+        - generic [ref=e100]:
+          - generic [ref=e101]:
+            - strong [ref=e102]: "3"
+            - generic [ref=e103]: Sources
+          - generic [ref=e104]:
+            - strong [ref=e105]: "3"
+            - generic [ref=e106]: Docs
+          - generic [ref=e107]:
+            - strong [ref=e108]: "1"
+            - generic [ref=e109]: Selections
+          - generic [ref=e110]:
+            - strong [ref=e111]: "1"
+            - generic [ref=e112]: Tasks
+      - generic [ref=e113]:
+        - generic [ref=e114]:
+          - img [ref=e115]
+          - generic [ref=e118]: Research ToDo
+        - generic [ref=e119]:
+          - textbox "Next research task" [ref=e120]
+          - button "Add task" [ref=e121] [cursor=pointer]:
+            - img [ref=e122]
+        - article [ref=e245]:
+          - generic [ref=e246]:
+            - checkbox "Smoke ToDo from API" [checked] [ref=e247]
+            - generic [ref=e248]: Smoke ToDo from API
+          - button "done" [ref=e249] [cursor=pointer]
+      - generic [ref=e124]:
+        - generic [ref=e125]:
+          - img [ref=e126]
+          - generic [ref=e129]: Source Intake
+        - generic [ref=e130]:
+          - button "text" [ref=e131] [cursor=pointer]
+          - button "web" [ref=e132] [cursor=pointer]
+          - button "pdf" [ref=e133] [cursor=pointer]
+          - button "markdown" [ref=e134] [cursor=pointer]
+        - textbox "Title" [ref=e135]
+        - textbox "Paste source text" [ref=e136]
+        - button "Add Source" [ref=e137] [cursor=pointer]:
+          - img [ref=e138]
+          - text: Add Source
+      - generic [ref=e139]:
+        - generic [ref=e140]:
+          - img [ref=e141]
+          - generic [ref=e144]: Discovery
+        - generic [ref=e145]:
+          - textbox "Search topic" [ref=e146]
+          - button "Search" [ref=e147] [cursor=pointer]:
+            - img [ref=e148]
+      - generic [ref=e151]:
+        - generic [ref=e152]:
+          - img [ref=e153]
+          - generic [ref=e156]: Documents
+        - button "Towards efficient Knowledge Graph-based Retrieval Augmented Generation for conversational agents text · 587 words" [ref=e250] [cursor=pointer]:
+          - generic [ref=e251]: Towards efficient Knowledge Graph-based Retrieval Augmented Generation for conversational agents
+          - generic [ref=e252]: text · 587 words
+        - button "Research Command Center Technical Design Document pdf · 3,987 words" [ref=e253] [cursor=pointer]:
+          - generic [ref=e254]: Research Command Center Technical Design Document
+          - generic [ref=e255]: pdf · 3,987 words
+        - button "Selection Intelligence Smoke Test text · 69 words" [ref=e256] [cursor=pointer]:
+          - generic [ref=e257]: Selection Intelligence Smoke Test
+          - generic [ref=e258]: text · 69 words
+      - generic [ref=e158]:
+        - generic [ref=e159]:
+          - img [ref=e160]
+          - generic [ref=e163]: Notes And Markups
+        - article [ref=e260]:
+          - strong [ref=e261]: highlight on notebook
+          - generic [ref=e262]: universal markup smoke
+          - generic [ref=e263]: 5/2/2026, 4:50:45 AM
+    - generic [ref=e264]:
+      - generic [ref=e265]:
+        - generic [ref=e266]:
+          - text: Notebook
+          - heading "Auto Source Search And Source Chat" [level=1] [ref=e267]
+          - paragraph [ref=e268]: Choose source count, import selectively, chat with sources, and create reports or podcast overviews.
+        - generic [ref=e269]:
+          - button "Deep Report" [ref=e270] [cursor=pointer]:
+            - img [ref=e271]
+            - text: Deep Report
+          - button "Audio Script" [ref=e276] [cursor=pointer]:
+            - img [ref=e277]
+            - text: Audio Script
+          - button "ElevenLabs MP3" [ref=e281] [cursor=pointer]:
+            - img [ref=e282]
+            - text: ElevenLabs MP3
+      - generic [ref=e286]:
+        - generic [ref=e287]:
+          - generic [ref=e288]:
+            - img [ref=e289]
+            - generic [ref=e292]: Auto Source Search
+          - textbox "Research question or topic" [ref=e293]
+          - generic [ref=e294]:
+            - combobox [ref=e295]:
+              - option "Academic only" [selected]
+              - option "Web only"
+              - option "All sources"
+            - generic [ref=e296]:
+              - generic [ref=e297]: Sources
+              - spinbutton "Sources" [ref=e298]: "8"
+            - button "Search" [ref=e299] [cursor=pointer]:
+              - img [ref=e300]
+              - text: Search
+          - button "Import Selected" [disabled] [ref=e303]:
+            - img [ref=e304]
+            - text: Import Selected
+          - generic [ref=e305]:
+            - generic [ref=e306]:
+              - img [ref=e307]
+              - generic [ref=e310]: Quality Source Catalog
+            - generic [ref=e311]:
+              - link "NASA Technical Reports Science & Engineering · public api · added" [ref=e312] [cursor=pointer]:
+                - /url: https://ntrs.nasa.gov/
+                - strong [ref=e313]: NASA Technical Reports
+                - generic [ref=e314]: Science & Engineering · public api · added
+              - link "Crossref REST API Multi-Disciplinary · public api · built in" [ref=e315] [cursor=pointer]:
+                - /url: https://api.crossref.org/works
+                - strong [ref=e316]: Crossref REST API
+                - generic [ref=e317]: Multi-Disciplinary · public api · built in
+              - link "arXiv API Science & Engineering · public api · built in" [ref=e318] [cursor=pointer]:
+                - /url: https://export.arxiv.org/api/query
+                - strong [ref=e319]: arXiv API
+                - generic [ref=e320]: Science & Engineering · public api · built in
+              - link "Europe PMC RESTful Web Service Medicine & Health · public api · built in" [ref=e321] [cursor=pointer]:
+                - /url: https://www.ebi.ac.uk/europepmc/webservices/rest/search
+                - strong [ref=e322]: Europe PMC RESTful Web Service
+                - generic [ref=e323]: Medicine & Health · public api · built in
+              - link "NCBI PubMed E-utilities Medicine & Health · public api · built in" [ref=e324] [cursor=pointer]:
+                - /url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/
+                - strong [ref=e325]: NCBI PubMed E-utilities
+                - generic [ref=e326]: Medicine & Health · public api · built in
+              - link "ClinicalTrials.gov API v2 Medicine & Health · public api · built in" [ref=e327] [cursor=pointer]:
+                - /url: https://clinicaltrials.gov/api/v2/studies
+                - strong [ref=e328]: ClinicalTrials.gov API v2
+                - generic [ref=e329]: Medicine & Health · public api · built in
+              - link "PLOS Search API Medicine & Health · public api · built in" [ref=e330] [cursor=pointer]:
+                - /url: https://api.plos.org/search
+                - strong [ref=e331]: PLOS Search API
+                - generic [ref=e332]: Medicine & Health · public api · built in
+              - link "Semantic Scholar Graph API Multi-Disciplinary · public api · built in" [ref=e333] [cursor=pointer]:
+                - /url: https://api.semanticscholar.org/graph/v1/paper/search
+                - strong [ref=e334]: Semantic Scholar Graph API
+                - generic [ref=e335]: Multi-Disciplinary · public api · built in
+            - generic [ref=e336]:
+              - textbox "Source name" [ref=e337]
+              - textbox "https://source.example" [ref=e338]
+              - generic [ref=e339]:
+                - combobox [ref=e340]:
+                  - option "Multi-Disciplinary" [selected]
+                  - option "Science & Engineering"
+                  - option "Medicine & Health"
+                  - option "Government & Institutional Data"
+                  - option "Law & Legal"
+                  - option "Humanities & Social Sciences"
+                  - option "Open Books & Primary Sources"
+                - combobox [ref=e341]:
+                  - option "Crawlable site" [selected]
+                  - option "Public API"
+                  - option "Repository"
+                  - option "Reference"
+              - textbox "Why this source is reputable" [ref=e342]
+              - generic [ref=e343]:
+                - checkbox "No API key, login, account request, or manual setup is required." [ref=e344]
+                - generic [ref=e345]: No API key, login, account request, or manual setup is required.
+              - button "Add Quality Source" [disabled] [ref=e346]:
+                - img [ref=e347]
+                - text: Add Quality Source
+        - generic [ref=e348]:
+          - generic [ref=e349]:
+            - img [ref=e350]
+            - generic [ref=e354]: Imported Source Scope
+          - generic [ref=e355]:
+            - generic [ref=e356]:
+              - checkbox "Towards efficient Knowledge Graph-based Retrieval Augmented Generation for conversational agents text · web secondary" [checked] [ref=e357]
+              - generic [ref=e358]:
+                - strong [ref=e359]: Towards efficient Knowledge Graph-based Retrieval Augmented Generation for conversational agents
+                - generic [ref=e360]: text · web secondary
+            - generic [ref=e361]:
+              - checkbox "Research Command Center Technical Design Document pdf · user note" [checked] [ref=e362]
+              - generic [ref=e363]:
+                - strong [ref=e364]: Research Command Center Technical Design Document
+                - generic [ref=e365]: pdf · user note
+            - generic [ref=e366]:
+              - checkbox "Selection Intelligence Smoke Test text · user note" [checked] [ref=e367]
+              - generic [ref=e368]:
+                - strong [ref=e369]: Selection Intelligence Smoke Test
+                - generic [ref=e370]: text · user note
+        - generic [ref=e371]:
+          - generic [ref=e372]:
+            - img [ref=e373]
+            - generic [ref=e375]: Chat With Sources And Reports
+          - generic [ref=e377]:
+            - img [ref=e378]
+            - paragraph [ref=e380]: Ask about selected notebook sources.
+          - generic [ref=e381]:
+            - textbox "Ask a source-grounded question" [ref=e382]
+            - button "Ask" [ref=e383] [cursor=pointer]:
+              - img [ref=e384]
+              - text: Ask
+    - complementary [ref=e171]:
+      - generic [ref=e172]:
+        - generic [ref=e173]:
+          - img [ref=e174]
+          - generic [ref=e182]: Selection Intelligence
+        - generic [ref=e183]:
+          - img [ref=e184]
+          - paragraph [ref=e187]: No active selection.
+      - generic [ref=e188]:
+        - generic [ref=e189]:
+          - img [ref=e190]
+          - generic [ref=e191]: Depth Engine
+        - generic [ref=e192]:
+          - button "Simple" [disabled] [ref=e193]
+          - button "Study" [disabled] [ref=e194]
+          - button "Applied" [disabled] [ref=e195]
+          - button "Expert" [disabled] [ref=e196]
+          - button "Questions" [disabled] [ref=e197]
+          - button "Analogy" [disabled] [ref=e198]
+          - button "Exec" [disabled] [ref=e199]
+        - paragraph [ref=e202]: Explanation variants will appear here.
+      - generic [ref=e203]:
+        - generic [ref=e204]:
+          - img [ref=e205]
+          - generic [ref=e208]: Trust Panel
+        - generic [ref=e209]:
+          - generic [ref=e210]:
+            - strong [ref=e211]: "0"
+            - generic [ref=e212]: Related
+          - generic [ref=e213]:
+            - strong [ref=e214]: "0"
+            - generic [ref=e215]: Graph
+          - generic [ref=e216]:
+            - strong [ref=e217]: "0"
+            - generic [ref=e218]: Edges
+      - generic [ref=e219]:
+        - generic [ref=e220]:
+          - img [ref=e221]
+          - generic [ref=e226]: Send To Output
+        - generic [ref=e227]:
+          - button "summary" [ref=e228] [cursor=pointer]:
+            - img [ref=e229]
+            - text: summary
+          - button "briefing" [ref=e232] [cursor=pointer]:
+            - img [ref=e233]
+            - text: briefing
+          - button "faq" [ref=e236] [cursor=pointer]:
+            - img [ref=e237]
+            - text: faq
+          - button "report" [ref=e240] [cursor=pointer]:
+            - img [ref=e241]
+            - text: report

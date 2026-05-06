@@ -1,0 +1,50 @@
+[     108ms] [INFO] %cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold @ http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:21608
+[     180ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:5177/favicon.ico:0
+[   75504ms] [INFO] %cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold @ http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:21608
+[  129806ms] [INFO] %cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold @ http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:21608
+[  164421ms] [INFO] %cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold @ http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:21608
+[ 1780264ms] TypeError: Cannot read properties of undefined (reading 'replace')
+    at http://127.0.0.1:5177/src/client/App.tsx?t=1777785365507:1735:38
+    at Array.map (<anonymous>)
+    at NotebookSurface (http://127.0.0.1:5177/src/client/App.tsx?t=1777785365507:1725:38)
+    at renderWithHooks (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:11596:26)
+    at updateFunctionComponent (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:14630:28)
+    at beginWork (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:15972:22)
+    at HTMLUnknownElement.callCallback2 (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:3680:22)
+    at Object.invokeGuardedCallbackDev (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:3705:24)
+    at invokeGuardedCallback (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:3739:39)
+    at beginWork$1 (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:19818:15)
+[ 1780269ms] TypeError: Cannot read properties of undefined (reading 'replace')
+    at http://127.0.0.1:5177/src/client/App.tsx?t=1777785365507:1735:38
+    at Array.map (<anonymous>)
+    at NotebookSurface (http://127.0.0.1:5177/src/client/App.tsx?t=1777785365507:1725:38)
+    at renderWithHooks (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:11596:26)
+    at updateFunctionComponent (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:14630:28)
+    at beginWork (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:15972:22)
+    at HTMLUnknownElement.callCallback2 (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:3680:22)
+    at Object.invokeGuardedCallbackDev (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:3705:24)
+    at invokeGuardedCallback (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:3739:39)
+    at beginWork$1 (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:19818:15)
+[ 1780271ms] [ERROR] The above error occurred in the <NotebookSurface> component:
+
+    at NotebookSurface (http://127.0.0.1:5177/src/client/App.tsx?t=1777785365507:1314:3)
+    at section
+    at main
+    at div
+    at App (http://127.0.0.1:5177/src/client/App.tsx?t=1777785365507:86:35)
+
+Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://reactjs.org/link/error-boundaries to learn more about error boundaries. @ http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:14079
+[ 1780273ms] TypeError: Cannot read properties of undefined (reading 'replace')
+    at http://127.0.0.1:5177/src/client/App.tsx?t=1777785365507:1735:38
+    at Array.map (<anonymous>)
+    at NotebookSurface (http://127.0.0.1:5177/src/client/App.tsx?t=1777785365507:1725:38)
+    at renderWithHooks (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:11596:26)
+    at updateFunctionComponent (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:14630:28)
+    at beginWork (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:15972:22)
+    at beginWork$1 (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:19806:22)
+    at performUnitOfWork (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:19251:20)
+    at workLoopSync (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:19190:13)
+    at renderRootSync (http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:19169:15)
+[17077584ms] [LOG] [vite] server connection lost. Polling for restart... @ http://127.0.0.1:5177/@vite/client:864
+[43893129ms] [INFO] %cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold @ http://127.0.0.1:5177/node_modules/.vite/deps/chunk-LPF6KSF2.js?v=b7b17055:21608
