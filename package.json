@@ -3,6 +3,16 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
+  "bin": "dist/server.cjs",
+  "pkg": {
+    "assets": [
+      "dist/web/**/*"
+    ],
+    "targets": [
+      "node18-win-x64"
+    ],
+    "outputPath": "dist"
+  },
   "description": "Local-first Research Workbench UI for the Research Engine.",
   "scripts": {
     "dev": "concurrently -n api,web -c cyan,magenta \"tsx watch src/server/index.ts\" \"vite --host 127.0.0.1\"",
@@ -10,6 +20,8 @@
     "dev:web": "vite --host 127.0.0.1",
     "lint": "tsc --noEmit",
     "build": "npm run lint && vite build",
+    "build:server": "node scripts/bundle-server.mjs",
+    "package": "npm run build && npm run build:server && nexe dist/server.cjs -o dist/research-workbench.exe -t windows-x64-18.16.0",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "start": "tsx src/server/index.ts",
     "start:local-prod": "powershell -ExecutionPolicy Bypass -File scripts/run-local-prod.ps1",
@@ -48,6 +60,7 @@
     "@vitejs/plugin-react": "^5.1.2",
     "concurrently": "^9.2.1",
     "esbuild": "^0.28.0",
+    "nexe": "^5.0.0-beta.4",
     "pkg": "^5.8.1",
     "playwright": "^1.59.1",
     "tsx": "^4.21.0",
