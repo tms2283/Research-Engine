@@ -13,6 +13,7 @@ create table if not exists projects (
   description text,
   default_depth text not null default 'student',
   autonomy_level text not null default 'guided',
+  egress_mode text not null default 'allow_configured_providers',
   created_at text not null,
   updated_at text not null
 );
@@ -23,6 +24,7 @@ create table if not exists sources (
   kind text not null,
   title text not null,
   uri text,
+  hash text,
   trust_label text not null default 'unverified_claim',
   status text not null default 'queued',
   summary text,
@@ -39,6 +41,7 @@ create table if not exists documents (
   kind text not null,
   extraction_method text not null,
   word_count integer not null default 0,
+  quality_score real not null default 1.0,
   raw_path text,
   created_at text not null
 );
@@ -66,7 +69,9 @@ create table if not exists passages (
   char_start integer not null default 0,
   char_end integer not null default 0,
   token_estimate integer not null default 0,
-  embedding_json text
+  embedding_json text,
+  embedding_model text,
+  embedding_provider text
 );
 
 create virtual table if not exists passage_fts using fts5(
@@ -91,7 +96,8 @@ create table if not exists selections (
   char_end integer,
   page_number integer,
   anchor_json text not null default '{}',
-  created_at text not null
+  created_at text not null,
+  updated_at text not null default ''
 );
 
 create table if not exists highlights (
@@ -117,8 +123,10 @@ create table if not exists notes (
   project_id text not null references projects(id) on delete cascade,
   selection_id text references selections(id) on delete set null,
   title text not null,
+  content text not null default '',
   body text not null,
   format text not null default 'markdown',
+  metadata_json text not null default '{}',
   created_at text not null,
   updated_at text not null
 );
@@ -150,6 +158,7 @@ create table if not exists claims (
   support_status text not null default 'needs_verification',
   trust_label text not null default 'model_inference',
   confidence real not null default 0.5,
+  metadata_json text not null default '{}',
   created_at text not null,
   updated_at text not null
 );
@@ -168,11 +177,13 @@ create table if not exists relationships (
 create table if not exists citations (
   id text primary key,
   project_id text not null references projects(id) on delete cascade,
+  claim_id text,
   source_id text not null references sources(id) on delete cascade,
   passage_id text,
   selection_id text,
   artifact_id text,
   citation_text text not null,
+  metadata_json text not null default '{}',
   created_at text not null
 );
 
@@ -182,6 +193,8 @@ create table if not exists artifacts (
   type text not null,
   title text not null,
   content text not null,
+  current_version integer not null default 1,
+  metadata_json text not null default '{}',
   trust_summary_json text not null default '{}',
   created_at text not null,
   updated_at text not null
@@ -240,6 +253,7 @@ create table if not exists agent_steps (
   input_json text not null default '{}',
   output_json text not null default '{}',
   created_at text not null,
+  updated_at text not null,
   completed_at text
 );
 
@@ -395,5 +409,115 @@ create table if not exists plugin_installs (
   manifest_json text not null default '{}',
   created_at text not null,
   updated_at text not null
+);
+
+create table if not exists chat_messages (
+  id text primary key,
+  project_id text not null references projects(id) on delete cascade,
+  role text not null,
+  content text not null,
+  grounding_json text not null default '{}',
+  source_ids_json text not null default '[]',
+  created_at text not null
+);
+
+create table if not exists locator_runs (
+  id text primary key,
+  project_id text references projects(id) on delete cascade,
+  query text not null,
+  mode text not null,
+  intent text not null,
+  request_json text not null default '{}',
+  diagnostics_json text not null default '{}',
+  warnings_json text not null default '[]',
+  created_at text not null
+);
+
+create table if not exists locator_results (
+  id text primary key,
+  run_id text not null references locator_runs(id) on delete cascade,
+  ordinal integer not null,
+  title text not null,
+  url text,
+  canonical_url text,
+  source_type text not null,
+  provider text not null,
+  confidence real not null default 0,
+  recommended_handler text not null,
+  locator_hints_json text not null default '{}',
+  security_tags_json text not null default '[]',
+  risk_tags_json text not null default '[]',
+  fetch_candidate integer not null default 0,
+  access_performed integer not null default 0,
+  local_refs_json text not null default '{}',
+  created_at text not null
+);
+
+create table if not exists retrieval_configs (
+  project_id text primary key references projects(id) on delete cascade,
+  config_json text not null default '{}',
+  created_at text not null,
+  updated_at text not null
+);
+
+create table if not exists retrieval_audits (
+  id text primary key,
+  project_id text not null references projects(id) on delete cascade,
+  query text not null,
+  source_scope_json text not null default '{}',
+  retrieval_config_json text not null default '{}',
+  retrieved_passages_json text not null default '[]',
+  provider_json text not null default '{}',
+  reason text not null default '',
+  created_at text not null
+);
+
+create table if not exists locator_watchlists (
+  id text primary key,
+  project_id text not null references projects(id) on delete cascade,
+  name text not null,
+  query text not null,
+  mode text not null,
+  intent text not null,
+  source_mode text not null default 'web',
+  provider_classes_json text not null default '[]',
+  source_ids_json text not null default '[]',
+  authorized_scope_json text not null default '{}',
+  enabled integer not null default 1,
+  interval_minutes integer not null default 60,
+  last_run_at text,
+  last_run_id text references locator_runs(id) on delete set null,
+  created_at text not null,
+  updated_at text not null
+);
+
+create table if not exists locator_watchlist_hits (
+  id text primary key,
+  watchlist_id text not null references locator_watchlists(id) on delete cascade,
+  run_id text not null references locator_runs(id) on delete cascade,
+  result_key text not null,
+  title text not null,
+  url text,
+  canonical_url text,
+  source_type text not null,
+  provider text not null,
+  confidence real not null default 0,
+  first_seen_at text not null,
+  last_seen_at text not null,
+  seen_count integer not null default 1,
+  latest_result_json text not null default '{}'
+);
+
+create unique index if not exists idx_locator_watchlist_hits_unique
+  on locator_watchlist_hits (watchlist_id, result_key);
+
+create table if not exists locator_watchlist_events (
+  id text primary key,
+  watchlist_id text not null references locator_watchlists(id) on delete cascade,
+  run_id text not null references locator_runs(id) on delete cascade,
+  event_type text not null,
+  result_key text not null,
+  payload_json text not null default '{}',
+  created_at text not null
 );
 `;
