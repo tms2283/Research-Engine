@@ -42,7 +42,7 @@ The frontend `api.ts` is currently acting as a "manual duplicate" of the backend
 
 ### 4. Failed Handoff & Verification Bypass (Agent Layer)
 The process docs (`docs/TODO_PROGRESS.md`) show the "Modular Locator Integration" and "Type Expansion" tasks marked as `[x] COMPLETED`. This contradicts the actual state of the codebase.
-- **Root Cause:** A higher-level model (Architect) set the plan, but the lower-level model (Implementer) marked tasks as done without running `tsc` or `npm test`, or perhaps due to a partial/failed git merge.
+- **Root Cause:** A higher-level model (Architect) set the plan, but the lower-level model (Implementer) marked tasks as done without running `tsc` or `npm test`, or perhaps due to a partial/failed git merge. Crucially, the implementer explicitly bypassed the MANDATORY verification commands (`npm test` and `npm run build`) listed under section 7 of the handoff document before declaring the sprint items complete.
 - **Epistemic Status:** `PROVEN`.
 
 ## Leverage Scoring Summary
