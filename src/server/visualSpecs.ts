@@ -1,5 +1,10 @@
 import type { ClaimCard, ConceptCard, CoverageCard, SourceCard } from "./researchCards";
+import { getResearchCards } from "./researchCards";
 import type { SupportStatus } from "../shared/types";
+import { getDb } from "./db/index";
+import { getInsightReport, getLatestInsightReport } from "./hub/insightPersistence";
+import type { InsightReport } from "./hub/insightEngine";
+import { cosineSimilarity } from "./hub/embeddings";
 
 export interface VisualSpecNode {
   id: string;
@@ -160,9 +165,36 @@ export interface SourceTimelineVisualSpec {
   };
 }
 
+export interface SerendipityGraphVisualSpec {
+  specVersion: 1;
+  visualType: "serendipity_graph";
+  renderer: "rcc.serendipityGraph.v1";
+  projectId: string;
+  insightReportId: string | null;
+  data: {
+    mode: string;
+    prompt: string;
+    pairCount: number;
+    pairs: Array<{
+      fromId: string;
+      toId: string;
+      fromLabel: string;
+      toLabel: string;
+      fromSourceId: string;
+      toSourceId: string;
+      semanticDistance: number;
+      bridge?: string;
+      novelty?: string;
+    }>;
+  };
+  nodes: Array<VisualSpecNode & { citationHandle?: string }>;
+  edges: Array<VisualSpecEdge & { label?: string }>;
+  annotations: VisualSpecAnnotation[];
+}
+
 export interface VisualSpecDefinition {
-  visualType: SourceCoverageVisualSpec["visualType"] | ConceptMapVisualSpec["visualType"] | ClaimEvidenceMatrixVisualSpec["visualType"] | LearningPathVisualSpec["visualType"] | SourceComparisonVisualSpec["visualType"] | SourceTimelineVisualSpec["visualType"];
-  renderer: SourceCoverageVisualSpec["renderer"] | ConceptMapVisualSpec["renderer"] | ClaimEvidenceMatrixVisualSpec["renderer"] | LearningPathVisualSpec["renderer"] | SourceComparisonVisualSpec["renderer"] | SourceTimelineVisualSpec["renderer"];
+  visualType: SourceCoverageVisualSpec["visualType"] | ConceptMapVisualSpec["visualType"] | ClaimEvidenceMatrixVisualSpec["visualType"] | LearningPathVisualSpec["visualType"] | SourceComparisonVisualSpec["visualType"] | SourceTimelineVisualSpec["visualType"] | SerendipityGraphVisualSpec["visualType"];
+  renderer: SourceCoverageVisualSpec["renderer"] | ConceptMapVisualSpec["renderer"] | ClaimEvidenceMatrixVisualSpec["renderer"] | LearningPathVisualSpec["renderer"] | SourceComparisonVisualSpec["renderer"] | SourceTimelineVisualSpec["renderer"] | SerendipityGraphVisualSpec["renderer"];
   label: string;
   intents: string[];
   requiredCards: string[];
@@ -218,6 +250,14 @@ export function listVisualSpecDefinitions(): VisualSpecDefinition[] {
       intents: ["timeline", "research_progress", "source_quality"],
       requiredCards: ["sourceCards"],
       tokenSavingRole: "Use as a deterministic source chronology for update/progress views without re-reading raw source records."
+    },
+    {
+      visualType: "serendipity_graph",
+      renderer: "rcc.serendipityGraph.v1",
+      label: "Serendipity Graph",
+      intents: ["breakthrough_synthesis", "cross_domain_bridge", "insight_lab"],
+      requiredCards: ["insightReport"],
+      tokenSavingRole: "Visualize semantically distant passage pairs and insight bridges without re-computing embeddings."
     }
   ];
 }
@@ -603,4 +643,193 @@ function conceptSummaryRows(sources: SourceCard[]) {
 
 function unique<T>(items: T[]) {
   return [...new Set(items)];
+}
+
+export function getSourceCoverageVisualSpec(projectId: string) {
+  const cards = getResearchCards(projectId);
+  return buildSourceCoverageVisualSpec(cards.coverageCard, cards.sourceCards);
+}
+
+export function getVisualSpecDefinitions() {
+  return {
+    registryVersion: 1,
+    visualSpecs: listVisualSpecDefinitions()
+  };
+}
+
+export function getConceptMapVisualSpec(projectId: string) {
+  const cards = getResearchCards(projectId);
+  return buildConceptMapVisualSpec(cards.sourceCards);
+}
+
+export function getClaimEvidenceMatrixVisualSpec(projectId: string) {
+  const cards = getResearchCards(projectId);
+  return buildClaimEvidenceMatrixVisualSpec(cards.claimCards, cards.sourceCards);
+}
+
+export function getLearningPathVisualSpec(projectId: string) {
+  const cards = getResearchCards(projectId);
+  return buildLearningPathVisualSpec(cards.conceptCards);
+}
+
+export function getSourceComparisonVisualSpec(projectId: string) {
+  const cards = getResearchCards(projectId);
+  return buildSourceComparisonVisualSpec(cards.sourceCards);
+}
+
+export function getSourceTimelineVisualSpec(projectId: string) {
+  const cards = getResearchCards(projectId);
+  return buildSourceTimelineVisualSpec(cards.sourceCards);
+}
+
+function parsePassageEmbedding(raw: string | null): number[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(Number) : [];
+  } catch {
+    return [];
+  }
+}
+
+function passageSemanticDistance(passageIdA: string, passageIdB: string): number {
+  const db = getDb();
+  const rows = db.prepare("select id, embedding_json from passages where id in (?, ?)").all(passageIdA, passageIdB) as Array<{ id: string; embedding_json: string | null }>;
+  const embedA = parsePassageEmbedding(rows.find((row) => row.id === passageIdA)?.embedding_json ?? null);
+  const embedB = parsePassageEmbedding(rows.find((row) => row.id === passageIdB)?.embedding_json ?? null);
+  if (!embedA.length || !embedB.length) return 0.5;
+  return 1 - cosineSimilarity(embedA, embedB);
+}
+
+export function buildSerendipityGraphVisualSpec(report: InsightReport): SerendipityGraphVisualSpec {
+  const passages = report.passages;
+  const nodes: SerendipityGraphVisualSpec["nodes"] = passages.map((passage, index) => ({
+    id: passage.passageId,
+    label: passage.title.slice(0, 48),
+    kind: "concept" as const,
+    weight: passage.score,
+    sourceRef: passage.sourceId,
+    citationHandle: `S${index + 1}`,
+    metadata: {
+      nodeKind: "passage",
+      documentId: passage.documentId,
+      reason: passage.reason,
+      preview: passage.content.slice(0, 160)
+    }
+  }));
+
+  const pairs: SerendipityGraphVisualSpec["data"]["pairs"] = [];
+  const edges: SerendipityGraphVisualSpec["edges"] = [];
+
+  for (const connection of report.connections) {
+    const fromIndex = Number(connection.fromRef.replace(/\D/g, "")) - 1;
+    const toIndex = Number(connection.toRef.replace(/\D/g, "")) - 1;
+    const fromPassage = passages[fromIndex];
+    const toPassage = passages[toIndex];
+    if (!fromPassage || !toPassage) continue;
+    const distance = passageSemanticDistance(fromPassage.passageId, toPassage.passageId);
+    pairs.push({
+      fromId: fromPassage.passageId,
+      toId: toPassage.passageId,
+      fromLabel: fromPassage.title,
+      toLabel: toPassage.title,
+      fromSourceId: fromPassage.sourceId,
+      toSourceId: toPassage.sourceId,
+      semanticDistance: Number(distance.toFixed(3)),
+      bridge: connection.bridge,
+      novelty: connection.novelty
+    });
+    edges.push({
+      source: fromPassage.passageId,
+      target: toPassage.passageId,
+      kind: "related_to",
+      weight: distance,
+      label: connection.bridge.slice(0, 80)
+    });
+  }
+
+  if (pairs.length === 0 && passages.length >= 2) {
+    let bestDistance = -1;
+    let bestPair: [typeof passages[0], typeof passages[0]] | null = null;
+    for (let i = 0; i < passages.length; i += 1) {
+      for (let j = i + 1; j < passages.length; j += 1) {
+        if (passages[i].sourceId === passages[j].sourceId) continue;
+        const distance = passageSemanticDistance(passages[i].passageId, passages[j].passageId);
+        if (distance > bestDistance) {
+          bestDistance = distance;
+          bestPair = [passages[i], passages[j]];
+        }
+      }
+    }
+    if (bestPair) {
+      const [fromPassage, toPassage] = bestPair;
+      pairs.push({
+        fromId: fromPassage.passageId,
+        toId: toPassage.passageId,
+        fromLabel: fromPassage.title,
+        toLabel: toPassage.title,
+        fromSourceId: fromPassage.sourceId,
+        toSourceId: toPassage.sourceId,
+        semanticDistance: Number(bestDistance.toFixed(3))
+      });
+      edges.push({
+        source: fromPassage.passageId,
+        target: toPassage.passageId,
+        kind: "related_to",
+        weight: bestDistance,
+        label: "Distant semantic neighbors"
+      });
+    }
+  }
+
+  const annotations: VisualSpecAnnotation[] = [];
+  if (report.mode === "serendipity" || report.mode === "breakthrough") {
+    annotations.push({
+      kind: "coverage_gap",
+      label: `${report.mode} mode`,
+      detail: `Insight synthesis used ${passages.length} diverse passages across ${new Set(passages.map((passage) => passage.sourceId)).size} sources.`
+    });
+  }
+
+  return {
+    specVersion: 1,
+    visualType: "serendipity_graph",
+    renderer: "rcc.serendipityGraph.v1",
+    projectId: report.projectId,
+    insightReportId: report.id,
+    data: {
+      mode: report.mode,
+      prompt: report.prompt,
+      pairCount: pairs.length,
+      pairs
+    },
+    nodes,
+    edges,
+    annotations
+  };
+}
+
+export function getSerendipityGraphVisualSpec(projectId: string, reportId?: string) {
+  const report = reportId ? getInsightReport(reportId) : getLatestInsightReport(projectId);
+  if (!report) {
+    return {
+      specVersion: 1 as const,
+      visualType: "serendipity_graph" as const,
+      renderer: "rcc.serendipityGraph.v1" as const,
+      projectId,
+      insightReportId: null,
+      data: { mode: "none", prompt: "", pairCount: 0, pairs: [] },
+      nodes: [],
+      edges: [],
+      annotations: [{
+        kind: "coverage_gap" as const,
+        label: "No insight reports",
+        detail: "Run Insight Lab synthesis to populate the serendipity graph."
+      }]
+    };
+  }
+  if (report.projectId !== projectId && reportId) {
+    throw new Error("Insight report does not belong to this project");
+  }
+  return buildSerendipityGraphVisualSpec(report);
 }

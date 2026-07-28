@@ -2,5 +2,21 @@ node_modules/
 dist/
 .rcc-data/
 .rcc-backups/
+# Disposable release-smoke trees (never commit; live .rcc-data is never mutated by smoke)
+.rcc-release-smoke/
+.rcc-release-smoke/**
 .env
 *.local
+*.sqlite-shm
+*.sqlite-wal
+docs/API KEYS.txt
+output/
+.playwright-cli/
+
+# One-off agent / refactor scratch (do not commit)
+.architect_review_*
+fix_*.cjs
+inspect_db.js
+rename_bak.js
+test_utils.js
+lint_output.txt

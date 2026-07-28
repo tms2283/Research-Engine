@@ -334,7 +334,7 @@ The project is complete when a user can:
 - [ ] Add CSV/TSV/XLSX ingestion.
   - Treat as structured sources.
   - Generate table summaries and schema metadata.
-- [ ] Add image/OCR ingestion.
+- [x] Add image/OCR ingestion.
   - Accept images.
   - Extract text via OCR when configured.
   - Store image metadata.

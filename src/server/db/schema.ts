@@ -1,4 +1,15 @@
 export const SCHEMA_SQL = `
+
+create table if not exists activity_log (
+  id text primary key,
+  project_id text not null references projects(id) on delete cascade,
+  event_type text not null,
+  message text not null,
+  ref_kind text,
+  ref_id text,
+  payload_json text not null default '{}',
+  created_at text not null
+);
 create table if not exists workspaces (
   id text primary key,
   name text not null,
@@ -13,7 +24,8 @@ create table if not exists projects (
   description text,
   default_depth text not null default 'student',
   autonomy_level text not null default 'guided',
-  egress_mode text not null default 'allow_configured_providers',
+  egress_mode text not null default 'local_only',
+  archived_at text,
   created_at text not null,
   updated_at text not null
 );
@@ -24,9 +36,10 @@ create table if not exists sources (
   kind text not null,
   title text not null,
   uri text,
-  hash text,
-  trust_label text not null default 'unverified_claim',
-  status text not null default 'queued',
+  canonical_url text,
+  hash text not null,
+  trust_label text not null,
+  status text not null default 'pending',
   summary text,
   metadata_json text not null default '{}',
   created_at text not null,
@@ -253,7 +266,7 @@ create table if not exists agent_steps (
   input_json text not null default '{}',
   output_json text not null default '{}',
   created_at text not null,
-  updated_at text not null,
+  updated_at text not null default '',
   completed_at text
 );
 
@@ -379,6 +392,7 @@ create table if not exists export_jobs (
 
 create table if not exists provider_settings (
   id text primary key,
+  project_id text not null references projects(id) on delete cascade,
   provider text not null,
   capability text not null,
   enabled integer not null default 1,
@@ -425,8 +439,10 @@ create table if not exists locator_runs (
   id text primary key,
   project_id text references projects(id) on delete cascade,
   query text not null,
-  mode text not null,
-  intent text not null,
+  mode text not null default 'omni_locator',
+  intent text not null default 'general',
+  status text not null default 'completed',
+  result_count integer not null default 0,
   request_json text not null default '{}',
   diagnostics_json text not null default '{}',
   warnings_json text not null default '[]',
@@ -436,14 +452,16 @@ create table if not exists locator_runs (
 create table if not exists locator_results (
   id text primary key,
   run_id text not null references locator_runs(id) on delete cascade,
-  ordinal integer not null,
+  ordinal integer not null default 0,
   title text not null,
+  uri text,
   url text,
   canonical_url text,
-  source_type text not null,
+  snippet text not null default '',
+  source_type text not null default 'web',
   provider text not null,
   confidence real not null default 0,
-  recommended_handler text not null,
+  recommended_handler text not null default 'local_ingest',
   locator_hints_json text not null default '{}',
   security_tags_json text not null default '[]',
   risk_tags_json text not null default '[]',
@@ -471,6 +489,29 @@ create table if not exists retrieval_audits (
   reason text not null default '',
   created_at text not null
 );
+
+create table if not exists insight_reports (
+  id text primary key,
+  project_id text not null references projects(id) on delete cascade,
+  cross_project_ids_json text not null default '[]',
+  prompt text not null,
+  mode text not null,
+  frameworks_json text not null default '[]',
+  report_json text not null,
+  grounding_score real not null default 0,
+  created_at text not null
+);
+create index if not exists idx_insight_reports_project on insight_reports(project_id, created_at desc);
+
+create table if not exists graph_snapshots (
+  id text primary key,
+  project_id text not null references projects(id) on delete cascade,
+  label text not null,
+  nodes_json text not null,
+  edges_json text not null,
+  created_at text not null
+);
+create index if not exists idx_graph_snapshots_project on graph_snapshots(project_id, created_at desc);
 
 create table if not exists locator_watchlists (
   id text primary key,

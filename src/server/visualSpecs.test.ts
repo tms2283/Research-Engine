@@ -50,7 +50,8 @@ describe("visual specs", () => {
       "claim_evidence_matrix",
       "learning_path",
       "source_comparison_table",
-      "source_timeline"
+      "source_timeline",
+      "serendipity_graph"
     ]);
     expect(definitions[0]).toMatchObject({
       renderer: "rcc.sourceCoverageMap.v1",

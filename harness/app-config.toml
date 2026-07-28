@@ -1,0 +1,55 @@
+# app-config.toml — Research Workbench v2 (/user harness)
+
+name = "Research Workbench v2"
+slug = "research-workbench-v2"
+url = "http://127.0.0.1:5179"
+description = "Local-first research workbench for finding sources, reading, synthesizing, and exporting evidence-backed outputs"
+
+[intent]
+purpose = "Help a researcher collect sources, read and annotate them, search their library, and produce grounded research outputs"
+primary_user = "An individual researcher or knowledge worker working on a topic over days or weeks"
+must_do_well = "Find or add a source, read it, and get a grounded answer or artifact with citations"
+hello_world_task = "Load demo project, search library, read a passage, generate one output artifact"
+
+[main_task]
+description = "On the welcome screen click Try demo project, then verify Search & Locate loads with an active project"
+expected_outcome = "Demo project loads, Search surface is usable, Reader can open a document"
+verification_text = "Search & Locate"
+
+[returning_task]
+description = "Return to the app and find the same project, sources, and previous outputs"
+expected_outcome = "Previous project and sources are still visible without re-importing"
+
+[test_data]
+text = "Brown sugar flavored Oreos market research sample notes"
+url = "https://example.com/sample-research-article"
+email = "researcher@example.com"
+filename = "sample-notes.md"
+
+[features_present]
+has_login = false
+has_search = true
+has_settings = true
+has_upload = true
+has_export = true
+has_keyboard_shortcuts = true
+
+[constraints]
+viewports = ["desktop"]
+browsers = ["chromium"]
+
+[notes]
+context = """
+Session setup (do this before probes):
+1. Open http://127.0.0.1:5179 — welcome screen shows disabled nav tabs.
+2. Click "Try demo project" (NOT header "New project" / plus icon).
+3. Wait for workspace; verify Active project combobox has a value.
+4. Main task verification: heading "Search & Locate".
+
+Do NOT click header "Create"/"New project" on welcome — that opens an empty inline form.
+Use "Try demo project" or a project card instead.
+
+Keyboard: press / (with body focused) to focus search when a project is loaded.
+Dev: Vite on 5179, API on 8787.
+Surfaces: Notebook, Search, Auto Research, Insights, Reader, Graph, Outputs, Evidence, Agents, Learning, Canvas, Settings.
+"""

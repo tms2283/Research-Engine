@@ -9,6 +9,8 @@ function source(overrides: Partial<Source> = {}): Source {
     kind: "text",
     title: "Evidence Standards for Research",
     uri: "https://doi.org/10.1000/evidence",
+    canonicalUrl: null,
+    hash: "h1",
     trustLabel: "primary_source",
     status: "ready",
     summary: "A source about evidence standards.",
@@ -28,6 +30,8 @@ function document(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
     kind: "text",
     extractionMethod: "provided_text",
     wordCount: 120,
+    qualityScore: 0.9,
+    rawPath: null,
     createdAt: "2026-05-05T00:00:00.000Z",
     ...overrides
   };
@@ -39,6 +43,7 @@ function passage(overrides: Partial<Passage> = {}): Passage {
     projectId: "prj_1",
     sourceId: "src_1",
     documentId: "doc_1",
+    sectionId: null,
     ordinal: 0,
     heading: "Overview",
     content: "Evidence standards require relevant citations, source diversity, and clear uncertainty.",
@@ -59,6 +64,7 @@ function claim(overrides: Partial<ClaimRecord> = {}): ClaimRecord {
     supportStatus: "supported",
     trustLabel: "model_inference",
     confidence: 0.82,
+    metadataJson: {},
     createdAt: "2026-05-05T00:00:00.000Z",
     updatedAt: "2026-05-05T00:00:00.000Z",
     ...overrides
@@ -69,11 +75,13 @@ function citation(overrides: Partial<CitationRecord> = {}): CitationRecord {
   return {
     id: "cit_1",
     projectId: "prj_1",
+    claimId: "clm_1",
     sourceId: "src_1",
     passageId: "pas_1",
     selectionId: null,
     artifactId: "art_1",
     citationText: "Evidence standards require relevant citations.",
+    metadataJson: {},
     createdAt: "2026-05-05T00:00:00.000Z",
     ...overrides
   };
@@ -130,7 +138,7 @@ describe("research cards", () => {
       title: "Short Web Summary",
       uri: "https://example.test/summary",
       trustLabel: "web_secondary"
-    }), [document({ id: "doc_2", sourceId: "src_2", kind: "web", wordCount: 40 })], [passage({
+    }), [document({ id: "doc_2", projectId: "prj_1", sourceId: "src_2", kind: "web", extractionMethod: "standard", wordCount: 40, qualityScore: 0.8, rawPath: null, createdAt: "2026-05-05T00:00:00.000Z" })], [passage({
       id: "pas_2",
       sourceId: "src_2",
       documentId: "doc_2",
@@ -186,7 +194,7 @@ describe("research cards", () => {
   it("builds concept cards from repeated source and passage keywords", () => {
     const sourceCards = [
       buildSourceCard(source(), [document()], [passage()]),
-      buildSourceCard(source({ id: "src_2", title: "Citation Graphs" }), [document({ id: "doc_2", sourceId: "src_2" })], [passage({
+      buildSourceCard(source({ id: "src_2", title: "Citation Graphs" }), [document({ id: "doc_2", projectId: "prj_1", sourceId: "src_2", title: "Citation Graphs", kind: "text", extractionMethod: "standard", wordCount: 100, qualityScore: 0.9, rawPath: null, createdAt: "2026-05-05T00:00:00.000Z" })], [passage({
         id: "pas_2",
         sourceId: "src_2",
         documentId: "doc_2",
@@ -196,6 +204,7 @@ describe("research cards", () => {
     ];
     const passageCards = buildPassageCards([passage(), passage({
       id: "pas_2",
+      projectId: "prj_1",
       sourceId: "src_2",
       documentId: "doc_2",
       content: "Citation graphs connect evidence standards to source diversity.",

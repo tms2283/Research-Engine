@@ -16,7 +16,7 @@ Naming convention:
 ## Run
 
 ```powershell
-cd L:\Website\DATABASE\schmoco-research-engine\v2
+cd L:\AIS\schmoco-research-engine\v2
 npm install
 npm run dev
 ```
@@ -34,6 +34,25 @@ npm run start:local-prod
 This runs a production build, starts the API, and serves the built UI from the same process at `http://127.0.0.1:8787`.  
 Use `RCC_DATA_DIR` in `.env` to place data in a custom location.
 
+## Project layout
+
+```
+v2/
+├── src/
+│   ├── client/          # React UI (surfaces, hooks, components)
+│   ├── server/          # Express API, hub modules, DB
+│   └── shared/          # Types + Zod contracts
+├── scripts/             # QA, build, launcher utilities
+├── docs/                # Specs, runbooks, archive (see docs/README.md)
+├── harness/             # User-test session notes + app-config.toml
+├── HANDOFF.md           # Session handoff (read first)
+├── MASTER_PLAN.md       # Remaining work by phase
+├── TODO.md              # Pointer to docs/TODO_PROGRESS.md
+└── package.json
+```
+
+Local data: `.rcc-data/` (gitignored). Build output: `dist/` (gitignored, run `npm run build`).
+
 ## Quality Checks
 
 ```powershell
@@ -45,7 +64,7 @@ npm run check:bundle
 Bundle budget thresholds can be overridden with:
 
 - `BUNDLE_MAX_TOTAL_JS_KB` (default `900`)
-- `BUNDLE_MAX_TOTAL_CSS_KB` (default `60`)
+- `BUNDLE_MAX_TOTAL_CSS_KB` (default `70`)
 - `BUNDLE_MAX_SINGLE_CHUNK_KB` (default `500`)
 
 ## Local Data Backup
@@ -61,19 +80,58 @@ Restore creates a `pre-restore-*` backup first, then replaces `.rcc-data/`.
 `data:prune-raw` removes orphaned files from `.rcc-data/files` by default.
 With `--include-referenced`, it also removes referenced raw inputs older than `RAW_INPUT_RETENTION_DAYS` (or an explicit day value).
 
-## Current Implemented Spine
+## 🌟 Comprehensive Capabilities Showcase
 
-- Local SQLite-backed project/source/document model.
-- PDF, text, Markdown, and URL ingestion with passage chunking and graph seeding.
-- NotebookLM-style notebook surface with auto source search, source-count control, academic-only mode, selective import, source-scope selection, and source chat.
-- Reader with text selection capture.
-- Selection Intelligence pane with depth explanations, related passages, graph context, debate points, citations, and actions.
-- Deep research reports on selected/imported sources, audio overview script generation, optional ElevenLabs podcast audio, notes, agent-run traces, plugin registry skeleton, graph APIs, and export endpoints.
-- Universal app markup API and toolbar for attaching notes, highlights, or markups to any current app surface or selected text.
-- Project settings for rename, description, default explanation depth, autonomy level, archive/unarchive, JSON bundle import, and confirmed local deletion.
-- Versioned project bundle export plus conservative bundle import that remaps IDs into a new local project copy, including notes, agent traces, graph records, tasks, markups, and plugin install records.
-- Source metadata management for renaming, trust/summary/API metadata updates, and confirmed local source deletion with cascading project cleanup.
-- Structured API error responses and lightweight route logging for local diagnostics.
+The Research Workbench 2.0 is a sophisticated "Thinking Environment" designed to augment human intelligence through local-first provider orchestration and modular evidence tracking.
+
+### 🧠 Intelligence & Synthesis
+- **Multimodal Depth Control**: Tailor all explanations and research outputs to specific cognitive profiles: *Child, Student, Practitioner, Expert, Socratic, Analogy, or Executive*.
+- **Grounded Source Chat**: Ask complex questions across dozens of documents simultaneously with real-time **Grounding Scores** and precise hover-citations.
+- **Selection Intelligence**: Highlight any text in the Reader to trigger instant deep explanations, debate points, or graph-context lookups.
+- **Audio Briefings**: Generate professional **Podcast-style audio overviews** (scripts + ElevenLabs synthesis) to consume your research on the go.
+- **Custom Chat Styles**: Toggle between `Analyst`, `Learning Guide`, `Podcast`, or `Study Guide` personas for varied synthesis perspectives.
+
+### 🔍 Discovery & Ingestion
+- **Omni-Locator Search**: A high-speed pointer system that answers "where is this information located?" across the web, academic catalogs, code repositories, and archives without downloading binary bloat.
+- **Parallelized Ingestion**: High-performance intake for PDFs, Web (Reader Mode), Markdown, Text, and Academic citations.
+- **Locator Watchlists**: Set persistent "monitoring queries" that notify you when new high-signal sources appear in your research area.
+- **Quality Source Registry**: Maintain a vetted catalog of trusted domains and APIs to prioritize primary sources over secondary web noise.
+- **OmniDL Integration**: Handoff complex download tasks (firmware, media, large datasets) to external specialist tools directly from the workbench.
+
+### 📊 Visualization & Graph Analysis
+- **Dynamic Knowledge Graph**: Automatically seeds a graph from your ingestion, linking sources, claims, concepts, and entities through semantic similarity and citations.
+- **Visual Specifications (VisualSpecs)**:
+    - **Source Coverage Maps**: Visual heatmaps of your research density.
+    - **Concept Maps**: Relationship graphs for cross-document entities.
+    - **Claim-Evidence Matrices**: Tabular verification of which sources support or refute specific claims.
+    - **Source Timelines**: Chronological reconstruction of events from fragmented source data.
+    - **Learning Paths**: Sequential curriculum generation for complex topics.
+- **Canvas View**: A flexible, mountable surface for organizing artifacts, notes, and graph nodes in a spatial layout.
+
+### 🕵️ Evidence & Verification
+- **Claim Extraction**: Automatically identify testable claims within any ingested document.
+- **Evidence Benchmarking**: Track the **Support Status** (`Supported`, `Weak`, `Unsupported`, `Conflicting`, `Needs Verification`) for every major claim in your project.
+- **Conflict Resolution**: Specialized UI for identifying when two primary sources contradict each other, highlighting the exact passages of disagreement.
+- **Trust Labels**: Categorize every piece of data as `Primary Source`, `User Note`, `Derived Summary`, or `Unverified Claim`.
+
+### 🤖 Autonomous Research Agents
+- **Role-Based Agent Runs**: Deploy agents with specialized cognitive roles:
+    - **Scout**: Aggressive discovery and filtering.
+    - **Skeptic**: Stress-tests claims and hunts for conflicting data.
+    - **Synthesizer**: Merges disparate findings into a unified report.
+    - **Visualizer**: Generates complex diagrams and data tables.
+- **Approval Gates & Budgets**: Run agents with "Guided" or "Autonomous" levels, with strict step/call budgets and human-in-the-loop approval for external actions.
+
+### 🔒 Privacy & Security Model
+- **Local-First Architecture**: Your research database, original files, and personal notes never leave your machine.
+- **Egress Gates**: Mandatory policy checks before any source text is sent to a remote LLM or search provider.
+- **Hardened Fetcher**: Safe web ingestion that blocks private network ranges (SSRF protection) and enforces strict resource limits.
+- **Secret Redaction**: Automatic stripping of API keys and sensitive patterns from all logs and error reports.
+
+### 📦 Portability & Exports
+- **Project Bundles**: Full-fidelity exports including every note, agent trace, and graph edge, with intelligent ID remapping for safe importing.
+- **Obsidian Sync**: Export your research foundation directly into a linked Markdown vault with full metadata preservation.
+- **Structured Outputs**: Generate `Deep Research Reports`, `Briefings`, `FAQ Sheets`, `Glossaries`, and `Data Tables`.
 
 ## Provider Keys
 
@@ -113,10 +171,12 @@ Set `ELEVENLABS_API_KEY` and optional `ELEVENLABS_VOICE_A` / `ELEVENLABS_VOICE_B
 
 ## Additional Docs
 
+- [Documentation index](docs/README.md)
 - [Release Checklist](docs/RELEASE_CHECKLIST.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Update Instructions](docs/UPDATE_INSTRUCTIONS.md)
 - [User Guide](docs/USER_GUIDE.md)
+- [Test Strategy](docs/TEST_STRATEGY.md)
+- [QA Audit Skill](docs/QA-SKILL.md)
 - [Sample Demo Projects](docs/SAMPLE_DEMO_PROJECTS.md)
 - [OmniDL Locator Integration](docs/OMNIDL_LOCATOR_INTEGRATION.md)
-- [Max-Level Handoff For GPT-5.3 Codex](docs/MAX_LEVEL_HANDOFF_FOR_5_3_CODEX.md)

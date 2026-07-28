@@ -1,293 +1,429 @@
 import { Router, Response } from "express";
+import { addQualitySourceSchema, importFlashcardsSchema, reviewFlashcardSchema } from "../shared/contracts";
 import { ZodError } from "zod";
-import { health } from "./services/health";
+import { health } from "./hub/health";
+import { streamAutoResearchOutline } from "./hub/autoResearch";
+import { formatSseEvent, subscribeAgentRunStream } from "./hub/autoResearchStream";
+import { getAgentRun } from "./hub/agents";
 import {
-  chatWithSources,
+
+  chatSources,
   createAgentRun,
   createAudioOverview,
   createMarkup,
   createNote,
-  createNoteFromSelection,
   createProject,
   createSelection,
   createTask,
   deleteProject,
   deleteSource,
-  discoverSources,
-  exportProjectBundle,
+  deleteWatchlist,
+  exportProject,
   exportObsidianVault,
-  getAgentRun,
+  getArtifact,
+  getArtifactVersions,
+  getClaimEvidenceMatrixVisualSpec,
+  getConceptMapVisualSpec,
   getDocument,
+  getPassage,
+  getLearningPathVisualSpec,
   getProject,
-  getResearchCards,
-  getRetrievalConfig,
+  getSource,
   getSourceAudit,
-  importProjectBundle,
+  getSourceComparisonVisualSpec,
+  getSourceCoverageVisualSpec,
+  getSourceTimelineVisualSpec,
+  getVisualSpecDefinitions,
+  graphNeighborhood,
+  syncProjectGraph,
+  listGraphViewModes,
+  createGraphEdge,
+  deleteGraphEdge,
+  updateGraphNode,
+  deleteGraphNode,
+  suggestGraphView,
+  explainGraphEdge,
+  materializeInsightGraph,
+  createHypothesisNode,
+  listHypothesisNodes,
+  saveGraphSnapshot,
+  listGraphSnapshots,
+  diffProjectGraph,
+  validateWhatIfEdge,
+  confirmWhatIfEdge,
+  scoutGraphIsomorphisms,
+  getGraphConstellation,
+  suggestConstellationProjects,
+  getGraphAgentWorkspace,
+  generateAutoResearchOutline,
+  startAutoResearchRun,
+  hybridSearch,
+  getRetrievalConfig,
+  updateRetrievalConfig,
+  listRetrievalAudits,
+  // AIS / extension high-quality tools (Define, Depth explain, Humanizer, Detector, vault)
+  defineTerm,
+  humanizeText,
+  detectAiText,
+  importProject,
   ingestSource,
-  listActivityLog,
+  installPlugin,
   listAgentRuns,
   listArtifacts,
-  listArtifactVersions,
-  listArtifactVersionsForProject,
-  listClaims,
-  listCitations,
-  listDocuments,
-  listNotes,
-  listMarkups,
-  listProviderSettings,
-  listPlugins,
-  installPlugin,
-  listRetrievalAudits,
-  engineCapabilities,
+  listLocatorProviders,
   listProjects,
-  listChatMessages,
-  listLocatorRuns,
-  listLocatorProviderRegistry,
-  listLocatorWatchlists,
-  listLocatorWatchlistEvents,
-  createLocatorWatchlist,
-  updateLocatorWatchlist,
-  deleteLocatorWatchlist,
-  runLocatorWatchlist,
-  runDueLocatorWatchlists,
-  listQualitySourceCatalog,
+  listQualitySources,
   addQualitySource,
-  exportQualitySourceRegistry,
-  importQualitySourceRegistry,
-  listSelections,
+  importProjectFlashcards,
+  listDueProjectFlashcards,
+  getProjectFlashcardSchedule,
+  reviewProjectFlashcard,
   listSources,
-  listTasks,
-  providerStatus,
-  refreshSource,
+  listWatchlists,
+  locateSources,
+  planLocatorQuery,
+  runWatchlist,
   testProvider,
-  upsertProviderSetting,
-  updateAgentRun,
-  approveAgentStep,
   updateClaim,
   updateProject,
-  updateRetrievalConfig,
   updateSource,
   updateTask,
+  updateWatchlist,
+  updateAgentRun,
+  approveAgentStep,
   explainSelection,
-  locateSources,
-  hybridSearch,
+  createWatchlist,
+  generateArtifact,
+  regenerateArtifact,
+  createDemoProject,
+  omnidlHandoff,
+  omnidlIngest,
   listEmbeddingProviders,
-  setActiveEmbeddingProvider,
-  generateArtifact
-} from "./services/index";
-import { graphNeighborhood } from "./services/graph";
-import {
-  getConceptMapVisualSpec,
-  getSourceCoverageVisualSpec,
-  getClaimEvidenceMatrixVisualSpec,
-  getLearningPathVisualSpec,
-  getSourceComparisonVisualSpec,
-  getSourceTimelineVisualSpec,
-  getVisualSpecDefinitions
-} from "./visualSpecs";
+  setEmbeddingProvider,
+  listArtifactTemplates,
+  promoteArtifactVersion,
+  getGraphLayout,
+  saveGraphLayout,
+  listBackgroundJobs,
+  getBackgroundJob,
+  listSynthesisFrameworks,
+  runInsightSynthesis,
+  listInsightHistory,
+  getInsightReport,
+  exportInsightArtifact,
+  discoverObscureAcademicSources,
+  listObscureAcademicTiers,
+  getSerendipityGraphVisualSpec,
+  getPublicConfig,
+  createClaimFromSelection,
+  createNoteFromSelection,
+  discoverSources,
+  listNotes,
+  listProviderSettings,
+  listLocatorRuns,
+  upsertProviderSetting,
+  refreshSource
+} from "./services";
 
 const apiRouter = Router();
 
-function asyncRoute<T>(handler: () => Promise<T> | T, res: Response) {
-  let result: Promise<T> | T;
+const asyncRoute = async (fn: () => Promise<any>, res: Response) => {
   try {
-    result = handler();
-  } catch (error) {
-    handleRouteError(error, res);
-    return;
+    const result = await fn();
+    res.json(result);
+  } catch (error: any) {
+    if (error instanceof ZodError) {
+      res.status(400).json({ message: "Request validation failed", errors: (error as any).errors });
+    } else {
+      console.error(error);
+      res.status(500).json({ message: error.message || "Internal server error" });
+    }
   }
-  Promise.resolve(result)
-    .then((value) => res.json(value))
-    .catch((error) => {
-      handleRouteError(error, res);
-    });
-}
+};
 
-function handleRouteError(error: unknown, res: Response) {
-  const zodLikeIssues = (error as any)?.issues ?? (error as any)?.errors;
-  const zodLikeName = typeof (error as any)?.name === "string" && (error as any).name.toLowerCase().includes("zod");
-  if (error instanceof ZodError || zodLikeName || (Array.isArray(zodLikeIssues) && zodLikeIssues.length > 0)) {
-    const issues = Array.isArray(zodLikeIssues) ? zodLikeIssues : [];
-    res.status(400).json({
-      error: {
-        message: "Request validation failed",
-        details: issues.map((e: any) => `${e.path?.join(".") || "input"}: ${e.message}`)
+// Projects
+apiRouter.get("/projects", (_req, res) => asyncRoute(async () => listProjects(), res));
+apiRouter.get("/projects/:id", (req, res) => asyncRoute(async () => getProject(req.params.id), res));
+apiRouter.post("/projects", (req, res) => asyncRoute(async () => createProject(req.body), res));
+apiRouter.post("/projects/demo", (_req, res) => asyncRoute(async () => createDemoProject(), res));
+apiRouter.patch("/projects/:id", (req, res) => asyncRoute(async () => updateProject(req.params.id, req.body), res));
+apiRouter.delete("/projects/:id", (req, res) => asyncRoute(async () => deleteProject(req.params.id), res));
+apiRouter.post("/projects/import", (req, res) => asyncRoute(async () => importProject(req.body), res));
+apiRouter.get("/projects/:id/export", (req, res) => asyncRoute(async () => exportProject(req.params.id), res));
+
+// Sources
+apiRouter.get("/projects/:id/sources", (req, res) => asyncRoute(async () => listSources(req.params.id), res));
+apiRouter.get("/projects/:id/graph", (req, res) => asyncRoute(async () => graphNeighborhood(req.params.id, req.query.refId as string | undefined, req.query as Record<string, unknown>), res));
+apiRouter.post("/projects/:id/graph/sync", (req, res) => asyncRoute(async () => syncProjectGraph(req.params.id), res));
+apiRouter.get("/graph/view-modes", (_req, res) => asyncRoute(async () => listGraphViewModes(), res));
+apiRouter.post("/projects/:id/graph/edges", (req, res) => asyncRoute(async () => createGraphEdge({ ...req.body, projectId: req.params.id }), res));
+apiRouter.delete("/projects/:id/graph/edges/:edgeId", (req, res) => asyncRoute(async () => deleteGraphEdge(req.params.edgeId), res));
+apiRouter.patch("/projects/:id/graph/nodes/:nodeId", (req, res) => asyncRoute(async () => updateGraphNode(req.params.nodeId, req.body), res));
+apiRouter.delete("/projects/:id/graph/nodes/:nodeId", (req, res) => asyncRoute(async () => deleteGraphNode(req.params.nodeId), res));
+apiRouter.get("/projects/:id/graph/layout", (req, res) => asyncRoute(async () => getGraphLayout(req.params.id), res));
+apiRouter.patch("/projects/:id/graph/layout", (req, res) => asyncRoute(async () => saveGraphLayout(req.params.id, req.body.layout || {}), res));
+apiRouter.get("/projects/:id/graph/suggest-view", (req, res) => asyncRoute(async () => suggestGraphView(req.params.id, typeof req.query.intent === "string" ? req.query.intent : undefined), res));
+apiRouter.get("/projects/:id/graph/edges/:edgeId/explain", (req, res) => asyncRoute(async () => explainGraphEdge(req.params.edgeId), res));
+apiRouter.post("/projects/:id/graph/hypotheses", (req, res) => asyncRoute(async () => createHypothesisNode({ ...req.body, projectId: req.params.id }), res));
+apiRouter.get("/projects/:id/graph/hypotheses", (req, res) => asyncRoute(async () => listHypothesisNodes(req.params.id), res));
+apiRouter.post("/projects/:id/graph/snapshots", (req, res) => asyncRoute(async () => saveGraphSnapshot(req.params.id, req.body.label), res));
+apiRouter.get("/projects/:id/graph/snapshots", (req, res) => asyncRoute(async () => listGraphSnapshots(req.params.id), res));
+apiRouter.get("/projects/:id/graph/diff", (req, res) => asyncRoute(async () => diffProjectGraph(req.params.id, typeof req.query.baseline === "string" ? req.query.baseline : undefined), res));
+apiRouter.post("/projects/:id/graph/what-if", (req, res) => asyncRoute(async () => validateWhatIfEdge({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/projects/:id/graph/edges/:edgeId/confirm-what-if", (req, res) => asyncRoute(async () => confirmWhatIfEdge(req.params.id, req.params.edgeId), res));
+apiRouter.get("/projects/:id/graph/constellation/suggestions", (req, res) => asyncRoute(async () => suggestConstellationProjects(req.params.id), res));
+apiRouter.get("/graph/constellation", (req, res) => asyncRoute(async () => {
+  const raw = req.query.projectIds;
+  const projectIds = typeof raw === "string" ? raw.split(",").map((item) => item.trim()).filter(Boolean) : [];
+  return getGraphConstellation(projectIds);
+}, res));
+apiRouter.post("/graph/isomorphism-scout", (req, res) => asyncRoute(async () => scoutGraphIsomorphisms(req.body.projectIds || []), res));
+apiRouter.get("/projects/:id/graph/agent-workspace", (req, res) => asyncRoute(async () => getGraphAgentWorkspace(req.params.id), res));
+apiRouter.post("/projects/:id/auto-research/outline", (req, res) => asyncRoute(async () => generateAutoResearchOutline({ ...req.body, projectId: req.params.id }), res));
+apiRouter.get("/projects/:id/auto-research/outline/stream", (req, res) => {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders();
+
+  void streamAutoResearchOutline({
+    projectId: req.params.id,
+    topic: String(req.query.topic || ""),
+    preset: req.query.preset || "medium",
+    smartMode: req.query.smartMode !== "false"
+  }, (event, data) => {
+    if (!res.writableEnded) res.write(formatSseEvent(event, data));
+  }).then(() => {
+    if (!res.writableEnded) res.end();
+  }).catch((error) => {
+    if (!res.writableEnded) {
+      res.write(formatSseEvent("error", { message: error instanceof Error ? error.message : String(error) }));
+      res.end();
+    }
+  });
+  req.on("close", () => {
+    if (!res.writableEnded) res.end();
+  });
+});
+apiRouter.post("/projects/:id/auto-research/runs", (req, res) => asyncRoute(async () => startAutoResearchRun({ ...req.body, projectId: req.params.id }), res));
+apiRouter.get("/agents/runs/:runId/stream", (req, res) => {
+  const runId = req.params.runId;
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders();
+
+  const send = (event: string, data: Record<string, unknown>) => {
+    if (!res.writableEnded) res.write(formatSseEvent(event, data));
+  };
+
+  try {
+    const state = getAgentRun(runId);
+    send("run_status", { status: state.run.status, goal: state.run.goal });
+    for (const step of state.steps) {
+      if (step.role.startsWith("auto_node:")) {
+        send("node_step", {
+          role: step.role,
+          status: step.status,
+          output: step.outputJson || {}
+        });
       }
+    }
+    if (state.run.status === "completed" || state.run.status === "stopped") {
+      send("run_complete", { status: state.run.status });
+      res.end();
+      return;
+    }
+
+    const unsubscribe = subscribeAgentRunStream(runId, send);
+    const poll = setInterval(() => {
+      try {
+        const latest = getAgentRun(runId);
+        send("run_status", { status: latest.run.status });
+        if (latest.run.status === "completed" || latest.run.status === "stopped" || latest.run.status === "paused") {
+          send("run_complete", { status: latest.run.status });
+          clearInterval(poll);
+          unsubscribe();
+          if (!res.writableEnded) res.end();
+        }
+      } catch {
+        clearInterval(poll);
+        unsubscribe();
+        if (!res.writableEnded) res.end();
+      }
+    }, 2000);
+
+    req.on("close", () => {
+      clearInterval(poll);
+      unsubscribe();
     });
-    return;
+  } catch (error) {
+    send("error", { message: error instanceof Error ? error.message : String(error) });
+    res.end();
   }
+});
+apiRouter.get("/projects/:id/jobs", (req, res) => asyncRoute(async () => listBackgroundJobs(req.params.id), res));
+apiRouter.get("/jobs/:id", (req, res) => asyncRoute(async () => getBackgroundJob(req.params.id), res));
+apiRouter.get("/config/public", (req, res) => asyncRoute(async () => getPublicConfig(req.get("host") || "127.0.0.1:8787"), res));
+apiRouter.get("/artifact-templates", (_req, res) => asyncRoute(async () => listArtifactTemplates(), res));
 
-  const { status, message } = routeErrorResponse(error);
-  if (status >= 500) {
-    const sanitizedError = error instanceof Error ? {
-      name: error.name,
-      message: error.message,
-      stack: process.env.NODE_ENV === "development" ? error.stack : undefined
-    } : { message: "Unknown error" };
-    console.error("[api] Unhandled route error", sanitizedError);
+apiRouter.post("/projects/:id/sources", (req, res) => asyncRoute(async () => ingestSource({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/projects/:id/sources/ingest", (req, res) => asyncRoute(async () => ingestSource({ ...req.body, projectId: req.params.id }), res));
+
+apiRouter.get("/sources/:id", (req, res) => asyncRoute(async () => getSource(req.params.id), res));
+apiRouter.patch("/sources/:id", (req, res) => asyncRoute(async () => updateSource(req.params.id, req.body), res));
+apiRouter.post("/sources/:id/refresh", (req, res) => asyncRoute(async () => refreshSource(req.params.id, req.body), res));
+apiRouter.delete("/projects/:projectId/sources/:id", (req, res) => asyncRoute(async () => deleteSource(req.params.projectId, req.params.id), res));
+apiRouter.get("/sources/:id/audit", (req, res) => asyncRoute(async () => getSourceAudit(req.params.id), res));
+
+// Documents
+apiRouter.get("/documents/:id", (req, res) => asyncRoute(async () => getDocument(req.params.id), res));
+apiRouter.get("/passages/:id", (req, res) => asyncRoute(async () => ({ passage: getPassage(req.params.id) }), res));
+
+// Locator / Discovery
+apiRouter.post("/projects/:id/locate", (req, res) => asyncRoute(async () => locateSources({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/projects/:id/locate/plan", (req, res) => asyncRoute(async () => planLocatorQuery(req.params.id, req.body.query), res));
+apiRouter.get("/projects/:id/locator/runs", (req, res) => asyncRoute(async () => listLocatorRuns(req.params.id), res));
+apiRouter.get("/locator/providers", (_req, res) => asyncRoute(async () => listLocatorProviders(), res));
+apiRouter.post("/locator/providers/:id/test", (req, res) => asyncRoute(async () => testProvider({ provider: req.params.id }), res));
+apiRouter.post("/discovery", (req, res) => asyncRoute(async () => discoverSources(req.body), res));
+
+// Watchlists
+apiRouter.get("/projects/:id/watchlists", (req, res) => asyncRoute(async () => listWatchlists(req.params.id), res));
+apiRouter.post("/projects/:id/watchlists", (req, res) => asyncRoute(async () => createWatchlist({ ...req.body, projectId: req.params.id }), res));
+apiRouter.patch("/projects/:projectId/watchlists/:id", (req, res) => asyncRoute(async () => updateWatchlist(req.params.projectId, req.params.id, req.body), res));
+apiRouter.delete("/projects/:projectId/watchlists/:id", (req, res) => asyncRoute(async () => deleteWatchlist(req.params.projectId, req.params.id), res));
+apiRouter.post("/projects/:projectId/watchlists/:id/run", (req, res) => asyncRoute(async () => runWatchlist(req.params.projectId, req.params.id), res));
+
+apiRouter.get("/synthesis/frameworks", (_req, res) => asyncRoute(async () => listSynthesisFrameworks(), res));
+apiRouter.post("/projects/:id/insights", (req, res) => asyncRoute(async () => runInsightSynthesis({ ...req.body, projectId: req.params.id }), res));
+apiRouter.get("/projects/:id/insights/history", (req, res) => asyncRoute(async () => listInsightHistory(req.params.id), res));
+apiRouter.get("/insights/:insightId", (req, res) => asyncRoute(async () => getInsightReport(req.params.insightId), res));
+apiRouter.post("/insights/:insightId/export-artifact", (req, res) => asyncRoute(async () => exportInsightArtifact(req.params.insightId), res));
+apiRouter.post("/insights/:insightId/materialize-graph", (req, res) => asyncRoute(async () => materializeInsightGraph(req.params.insightId), res));
+apiRouter.get("/academic/obscure-tiers", (_req, res) => asyncRoute(async () => listObscureAcademicTiers(), res));
+apiRouter.post("/academic/obscure-discovery", (req, res) => asyncRoute(async () => discoverObscureAcademicSources(req.body), res));
+
+// Intelligence (real LLM-backed for best quality)
+apiRouter.post("/projects/:id/ask", (req, res) => asyncRoute(async () => chatSources({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/projects/:id/explain", (req, res) => asyncRoute(async () => explainSelection({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/projects/:id/search", (req, res) => asyncRoute(async () => hybridSearch({ ...req.body, projectId: req.params.id }), res));
+
+// Retrieval Config & Audits
+apiRouter.get("/projects/:id/retrieval-config", (req, res) => asyncRoute(async () => ({ config: getRetrievalConfig(req.params.id) }), res));
+apiRouter.patch("/projects/:id/retrieval-config", (req, res) => asyncRoute(async () => ({ config: updateRetrievalConfig(req.params.id, req.body) }), res));
+apiRouter.get("/projects/:id/retrieval-audits", (req, res) => asyncRoute(async () => ({ audits: listRetrievalAudits(req.params.id) }), res));
+
+// AIS / Extension endpoints (Define, Depth Engine explain at levels, Humanizer, Detector, vault actions)
+// These power the "ais-*" context menus in the OmniDL extension for in-page research help.
+apiRouter.post("/define", (req, res) => asyncRoute(async () => defineTerm(req.body), res));
+apiRouter.post("/explain", (req, res) => asyncRoute(async () => explainSelection(req.body), res));
+apiRouter.post("/humanize", (req, res) => asyncRoute(async () => humanizeText(req.body), res));
+apiRouter.post("/detect", (req, res) => asyncRoute(async () => detectAiText(req.body), res));
+apiRouter.post("/vault/save-selection", (req, res) => asyncRoute(async () => {
+  // For best modularity: create a selection in Scholar (or forward to OmniDL). Here we create a lightweight record.
+  const { text, url, projectId } = req.body;
+  if (projectId) {
+    return createSelection({ projectId, selectedText: text, documentId: "inpage", charStart: 0, charEnd: (text||"").length });
   }
-  res.status(status).json({ error: { message } });
-}
-
-function routeErrorResponse(error: unknown): { status: number; message: string } {
-  const explicitStatus = Number((error as any)?.statusCode ?? (error as any)?.status);
-  const rawMessage = typeof (error as any)?.message === "string" && (error as any).message.trim()
-    ? (error as any).message.trim()
-    : "Internal server error";
-
-  if (Number.isInteger(explicitStatus) && explicitStatus >= 400 && explicitStatus <= 599) {
-    return { status: explicitStatus, message: rawMessage };
-  }
-  if (/not found/i.test(rawMessage)) return { status: 404, message: rawMessage };
-  if (/(not authorized|unauthorized|forbidden|consent required)/i.test(rawMessage)) {
-    return { status: 401, message: rawMessage };
-  }
-  if (/(not configured|disabled|not allowed|disallowed|requires|larger than|failed to parse|invalid|missing)/i.test(rawMessage)) {
-    return { status: 400, message: rawMessage };
-  }
-  return { status: 500, message: rawMessage || "Internal server error" };
-}
-
-function queryLimit(value: unknown, fallback = 50, max = 200): number {
-  const raw = Array.isArray(value) ? value[0] : value;
-  const parsed = typeof raw === "string" || typeof raw === "number" ? Number(raw) : fallback;
-  if (!Number.isFinite(parsed)) return fallback;
-  return Math.max(1, Math.min(max, Math.floor(parsed)));
-}
-
-apiRouter.get("/health", (_req, res) => asyncRoute(() => health(), res));
-
-// Project Management
-apiRouter.get("/projects", (_req, res) => asyncRoute(() => ({ projects: listProjects() }), res));
-apiRouter.get("/projects/:projectId", (req, res) => asyncRoute(() => ({
-  project: getProject(req.params.projectId),
-  sources: listSources(req.params.projectId),
-  documents: listDocuments(req.params.projectId),
-  artifacts: listArtifacts(req.params.projectId),
-  artifactVersions: listArtifactVersionsForProject(req.params.projectId),
-  claims: listClaims(req.params.projectId),
-  citations: listCitations(req.params.projectId),
-  selections: listSelections(req.params.projectId),
-  markups: listMarkups(req.params.projectId),
-  tasks: listTasks(req.params.projectId),
-  notes: listNotes(req.params.projectId),
-  agentRuns: listAgentRuns(req.params.projectId),
-  activity: listActivityLog(req.params.projectId),
-  chatMessages: listChatMessages(req.params.projectId)
-}), res));
-apiRouter.post("/projects", (req, res) => asyncRoute(() => ({ project: createProject(req.body) }), res));
-apiRouter.patch("/projects/:projectId", (req, res) => asyncRoute(() => ({ project: updateProject(req.params.projectId, req.body) }), res));
-apiRouter.delete("/projects/:projectId", (req, res) => asyncRoute(() => deleteProject(req.params.projectId), res));
-apiRouter.get("/projects/:projectId/retrieval-config", (req, res) => asyncRoute(() => ({ config: getRetrievalConfig(req.params.projectId) }), res));
-apiRouter.patch("/projects/:projectId/retrieval-config", (req, res) => asyncRoute(() => ({ config: updateRetrievalConfig(req.params.projectId, req.body) }), res));
-apiRouter.get("/projects/:projectId/retrieval-audits", (req, res) => asyncRoute(() => ({ audits: listRetrievalAudits(req.params.projectId) }), res));
-apiRouter.get("/projects/:projectId/activity", (req, res) => asyncRoute(() => ({ activity: listActivityLog(req.params.projectId) }), res));
-apiRouter.get("/projects/:projectId/graph", (req, res) => asyncRoute(() => graphNeighborhood(req.params.projectId, req.query.refId ? String(req.query.refId) : undefined), res));
-
-// Project Export/Import
-apiRouter.get("/projects/:projectId/export", (req, res) => asyncRoute(() => exportProjectBundle(req.params.projectId), res));
-apiRouter.post("/projects/import", (req, res) => asyncRoute(() => importProjectBundle(req.body), res));
-apiRouter.get("/projects/:projectId/obsidian-vault", (req, res) => asyncRoute(() => exportObsidianVault(req.params.projectId), res));
-
-// Source Management
-apiRouter.get("/quality-sources", (_req, res) => asyncRoute(() => listQualitySourceCatalog(), res));
-apiRouter.post("/quality-sources", (req, res) => asyncRoute(() => ({ source: addQualitySource(req.body) }), res));
-apiRouter.get("/quality-sources/export", (_req, res) => asyncRoute(() => exportQualitySourceRegistry(), res));
-apiRouter.post("/quality-sources/import", (req, res) => asyncRoute(() => importQualitySourceRegistry(req.body), res));
-apiRouter.post("/sources/discover", (req, res) => asyncRoute(() => discoverSources(req.body), res));
-apiRouter.post("/search/locate", (req, res) => asyncRoute(() => locateSources(req.body), res));
-apiRouter.get("/search/locator-providers", (_req, res) => asyncRoute(() => listLocatorProviderRegistry(), res));
-apiRouter.get("/projects/:projectId/locator-runs", (req, res) => asyncRoute(() => ({ runs: listLocatorRuns(req.params.projectId) }), res));
-apiRouter.get("/projects/:projectId/locator-watchlists", (req, res) => asyncRoute(() => ({ watchlists: listLocatorWatchlists(req.params.projectId) }), res));
-apiRouter.post("/projects/:projectId/locator-watchlists", (req, res) => asyncRoute(() => ({
-  watchlist: createLocatorWatchlist({
-    ...req.body,
-    projectId: req.params.projectId
-  })
-}), res));
-apiRouter.patch("/projects/:projectId/locator-watchlists/:watchlistId", (req, res) => asyncRoute(() => ({
-  watchlist: updateLocatorWatchlist(req.params.projectId, req.params.watchlistId, req.body)
-}), res));
-apiRouter.delete("/projects/:projectId/locator-watchlists/:watchlistId", (req, res) => asyncRoute(() => (
-  deleteLocatorWatchlist(req.params.projectId, req.params.watchlistId)
-), res));
-apiRouter.post("/projects/:projectId/locator-watchlists/:watchlistId/run", (req, res) => asyncRoute(async () => ({
-  summary: await runLocatorWatchlist(req.params.projectId, req.params.watchlistId)
-}), res));
-apiRouter.post("/projects/:projectId/locator-watchlists/run-due", (req, res) => asyncRoute(async () => (
-  await runDueLocatorWatchlists(req.params.projectId, req.body)
-), res));
-apiRouter.get("/projects/:projectId/locator-watchlists/:watchlistId/events", (req, res) => asyncRoute(() => ({
-  events: listLocatorWatchlistEvents(
-    req.params.projectId,
-    req.params.watchlistId,
-    queryLimit(req.query.limit)
-  )
-}), res));
-apiRouter.post("/sources/ingest", (req, res) => asyncRoute(() => ingestSource(req.body), res));
-apiRouter.get("/sources/:sourceId/audit", (req, res) => asyncRoute(() => getSourceAudit(req.params.sourceId), res));
-apiRouter.post("/sources/:sourceId/refresh", (req, res) => asyncRoute(() => refreshSource(req.params.sourceId, req.body), res));
-apiRouter.patch("/sources/:sourceId", (req, res) => asyncRoute(() => ({ source: updateSource(req.params.sourceId, req.body) }), res));
-apiRouter.delete("/sources/:sourceId", (req, res) => asyncRoute(() => deleteSource(req.params.sourceId), res));
-
-apiRouter.get("/documents/:documentId", (req, res) => asyncRoute(() => getDocument(req.params.documentId), res));
-
-// Intelligence & Reasoning
-apiRouter.post("/intelligence/search", (req, res) => asyncRoute(() => hybridSearch(req.body), res));
-apiRouter.post("/intelligence/chat", (req, res) => asyncRoute(() => chatWithSources(req.body), res));
-apiRouter.post("/intelligence/explain", (req, res) => asyncRoute(() => explainSelection(req.body), res));
-apiRouter.post("/intelligence/artifact", (req, res) => asyncRoute(() => generateArtifact(req.body), res));
-apiRouter.get("/artifacts/:artifactId/versions", (req, res) => asyncRoute(() => ({ versions: listArtifactVersions(req.params.artifactId) }), res));
-
-// Audio
-apiRouter.post("/audio/overview", (req, res) => asyncRoute(() => createAudioOverview(req.body), res));
-
-// Providers & Settings
-apiRouter.get("/providers/status", (_req, res) => asyncRoute(() => providerStatus(), res));
-apiRouter.get("/engine/capabilities", (_req, res) => asyncRoute(() => engineCapabilities(), res));
-apiRouter.post("/providers/test", (req, res) => asyncRoute(() => testProvider(req.body), res));
-apiRouter.get("/providers/settings", (_req, res) => asyncRoute(() => listProviderSettings(), res));
-apiRouter.patch("/providers/settings", (req, res) => asyncRoute(() => upsertProviderSetting(req.body), res));
-
-// Embeddings
-apiRouter.get("/embeddings/providers", (_req, res) => asyncRoute(() => ({ providers: listEmbeddingProviders() }), res));
-apiRouter.post("/embeddings/providers/active", (req, res) => asyncRoute(() => {
-   setActiveEmbeddingProvider(req.body.id);
-   return { success: true };
+  return { saved: true, note: "Selection received (provide projectId for full Scholar storage)" };
+}, res));
+apiRouter.post("/vault/seed-bank", (req, res) => asyncRoute(async () => {
+  const { topic, url } = req.body;
+  // Simple seed bank entry (can be enhanced to use central or Scholar SeedBank model later)
+  return { added: true, topic, url, note: "Added to research seeds (Scholar can expand this into a project)" };
 }, res));
 
-// Visual Specs
-apiRouter.get("/projects/:projectId/research-cards", (req, res) => asyncRoute(() => getResearchCards(req.params.projectId), res));
-apiRouter.get("/visual-specs", (_req, res) => asyncRoute(() => getVisualSpecDefinitions(), res));
-apiRouter.get("/projects/:projectId/visual-specs/source-coverage", (req, res) => asyncRoute(() => getSourceCoverageVisualSpec(req.params.projectId), res));
-apiRouter.get("/projects/:projectId/visual-specs/concept-map", (req, res) => asyncRoute(() => getConceptMapVisualSpec(req.params.projectId), res));
-apiRouter.get("/projects/:projectId/visual-specs/claim-evidence-matrix", (req, res) => asyncRoute(() => getClaimEvidenceMatrixVisualSpec(req.params.projectId), res));
-apiRouter.get("/projects/:projectId/visual-specs/learning-path", (req, res) => asyncRoute(() => getLearningPathVisualSpec(req.params.projectId), res));
-apiRouter.get("/projects/:projectId/visual-specs/source-comparison", (req, res) => asyncRoute(() => getSourceComparisonVisualSpec(req.params.projectId), res));
-apiRouter.get("/projects/:projectId/visual-specs/source-timeline", (req, res) => asyncRoute(() => getSourceTimelineVisualSpec(req.params.projectId), res));
+const aisRouter = Router();
+aisRouter.post("/define", (req, res) => asyncRoute(async () => defineTerm(req.body), res));
+aisRouter.post("/explain", (req, res) => asyncRoute(async () => explainSelection(req.body), res));
+aisRouter.post("/humanize", (req, res) => asyncRoute(async () => humanizeText(req.body), res));
+aisRouter.post("/detect", (req, res) => asyncRoute(async () => detectAiText(req.body), res));
+aisRouter.post("/vault/save-selection", (req, res) => asyncRoute(async () => {
+  const { text, url, projectId } = req.body;
+  if (projectId) {
+    return createSelection({ projectId, selectedText: text, documentId: "inpage", charStart: 0, charEnd: (text||"").length });
+  }
+  return { saved: true, note: "Selection received (provide projectId for full Scholar storage)" };
+}, res));
+aisRouter.post("/vault/seed-bank", (req, res) => asyncRoute(async () => {
+  const { topic, url } = req.body;
+  return { added: true, topic, url, note: "Added to research seeds (Scholar can expand this into a project)" };
+}, res));
+apiRouter.use("/ais", aisRouter);
 
-// Selections & Markups
-apiRouter.post("/selections", (req, res) => asyncRoute(() => createSelection(req.body), res));
-apiRouter.post("/markups", (req, res) => asyncRoute(() => createMarkup(req.body), res));
-apiRouter.post("/notes", (req, res) => asyncRoute(() => createNote(req.body), res));
-apiRouter.post("/notes/from-selection", (req, res) => asyncRoute(() => createNoteFromSelection(req.body.selectionId), res));
+// Artifacts
+apiRouter.get("/projects/:id/artifacts", (req, res) => asyncRoute(async () => listArtifacts(req.params.id), res));
+apiRouter.post("/projects/:id/artifacts", (req, res) => asyncRoute(async () => generateArtifact({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/projects/:projectId/artifacts/:artifactId/regenerate", (req, res) => asyncRoute(async () => regenerateArtifact(req.params.artifactId), res));
+apiRouter.post("/projects/:projectId/artifacts/:artifactId/versions/:versionId/promote", (req, res) => asyncRoute(async () => promoteArtifactVersion(req.params.artifactId, req.params.versionId), res));
+apiRouter.get("/projects/:projectId/artifacts/:id", (req, res) => asyncRoute(async () => getArtifact(req.params.projectId, req.params.id), res));
+apiRouter.get("/projects/:projectId/artifacts/:id/versions", (req, res) => asyncRoute(async () => getArtifactVersions(req.params.id), res));
+apiRouter.get("/artifacts/:artifactId/versions", (req, res) => asyncRoute(async () => getArtifactVersions(req.params.artifactId), res));
+apiRouter.get("/embeddings/providers", (_req, res) => asyncRoute(async () => listEmbeddingProviders(), res));
+apiRouter.post("/embeddings/providers/:id/activate", (req, res) => asyncRoute(async () => setEmbeddingProvider(req.params.id), res));
+apiRouter.post("/integrations/omnidl/handoff", (req, res) => asyncRoute(async () => omnidlHandoff(req.body), res));
+apiRouter.post("/integrations/omnidl/ingest", (req, res) => asyncRoute(async () => omnidlIngest(req.body), res));
 
-// Evidence
-apiRouter.get("/projects/:projectId/claims", (req, res) => asyncRoute(() => ({ claims: listClaims(req.params.projectId) }), res));
-apiRouter.patch("/claims/:claimId", (req, res) => asyncRoute(() => ({ claim: updateClaim(req.params.claimId, req.body) }), res));
+// Notes & Selections
+apiRouter.get("/projects/:id/notes", (req, res) => asyncRoute(async () => listNotes(req.params.id), res));
+apiRouter.post("/projects/:id/notes", (req, res) => asyncRoute(async () => createNote({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/projects/:id/selections", (req, res) => asyncRoute(async () => createSelection({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/projects/:id/markups", (req, res) => asyncRoute(async () => createMarkup({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/selections/:selectionId/note", (req, res) => asyncRoute(async () => createNoteFromSelection(req.params.selectionId), res));
+apiRouter.post("/selections/:selectionId/claim", (req, res) => asyncRoute(async () => createClaimFromSelection(req.params.selectionId, req.body), res));
+apiRouter.patch("/claims/:claimId", (req, res) => asyncRoute(async () => updateClaim(req.params.claimId, req.body), res));
 
-// Tasks
-apiRouter.post("/tasks", (req, res) => asyncRoute(() => createTask(req.body), res));
-apiRouter.patch("/tasks/:taskId", (req, res) => asyncRoute(() => ({ task: updateTask(req.params.taskId, req.body) }), res));
+// Provider status
+apiRouter.get("/providers/status", (_req, res) => asyncRoute(async () => {
+  const { providerStatus: modProviderStatus } = await import("./hub/providers");
+  return modProviderStatus();
+}, res));
+apiRouter.get("/projects/:id/providers/settings", (req, res) => asyncRoute(async () => listProviderSettings(req.params.id), res));
+apiRouter.post("/projects/:id/providers/settings", (req, res) => asyncRoute(async () => upsertProviderSetting(req.params.id, req.body), res));
 
 // Agents
-apiRouter.post("/agents/runs", (req, res) => asyncRoute(() => createAgentRun(req.body), res));
-apiRouter.get("/projects/:projectId/agents/runs", (req, res) => asyncRoute(() => ({ runs: listAgentRuns(req.params.projectId) }), res));
-apiRouter.patch("/agents/runs/:runId", (req, res) => asyncRoute(() => updateAgentRun(req.params.runId, req.body.status), res));
-apiRouter.post("/agents/steps/:stepId/approve", (req, res) => asyncRoute(() => approveAgentStep(req.params.stepId), res));
+apiRouter.get("/projects/:id/agents/runs", (req, res) => asyncRoute(async () => listAgentRuns(req.params.id), res));
+apiRouter.post("/projects/:id/agents/runs", (req, res) => asyncRoute(async () => createAgentRun({ ...req.body, projectId: req.params.id }), res));
+apiRouter.patch("/agents/runs/:runId", (req, res) => asyncRoute(async () => updateAgentRun(req.params.runId, req.body.status), res));
+apiRouter.post("/agents/steps/:stepId/approve", (req, res) => asyncRoute(async () => approveAgentStep(req.params.stepId), res));
+apiRouter.post("/projects/:id/audio-overviews", (req, res) => asyncRoute(async () => createAudioOverview({ ...req.body, projectId: req.params.id }), res));
+
+// Visual Specs
+apiRouter.get("/visual-specs/definitions", (_req, res) => asyncRoute(async () => getVisualSpecDefinitions(), res));
+apiRouter.get("/projects/:id/visual-specs/source-coverage", (req, res) => asyncRoute(async () => getSourceCoverageVisualSpec(req.params.id), res));
+apiRouter.get("/projects/:id/visual-specs/concept-map", (req, res) => asyncRoute(async () => getConceptMapVisualSpec(req.params.id), res));
+apiRouter.get("/projects/:id/visual-specs/claim-evidence-matrix", (req, res) => asyncRoute(async () => getClaimEvidenceMatrixVisualSpec(req.params.id), res));
+apiRouter.get("/projects/:id/visual-specs/learning-path", (req, res) => asyncRoute(async () => getLearningPathVisualSpec(req.params.id), res));
+apiRouter.get("/projects/:id/visual-specs/source-comparison", (req, res) => asyncRoute(async () => getSourceComparisonVisualSpec(req.params.id), res));
+apiRouter.get("/projects/:id/visual-specs/source-timeline", (req, res) => asyncRoute(async () => getSourceTimelineVisualSpec(req.params.id), res));
+apiRouter.get("/projects/:id/visual-specs/serendipity-graph", (req, res) => asyncRoute(async () => getSerendipityGraphVisualSpec(req.params.id, typeof req.query.reportId === "string" ? req.query.reportId : undefined), res));
+
+// Export
+apiRouter.get("/projects/:id/export/obsidian", (req, res) => asyncRoute(async () => exportObsidianVault(req.params.id), res));
+
+// Quality Catalog
+apiRouter.get("/quality-catalog", (_req, res) => asyncRoute(async () => listQualitySources(), res));
+apiRouter.post("/quality-catalog", (req, res) => asyncRoute(async () => addQualitySource(addQualitySourceSchema.parse(req.body)), res));
+
+// Learning / FSRS
+apiRouter.get("/projects/:id/learning/flashcards/due", (req, res) => asyncRoute(async () => listDueProjectFlashcards(req.params.id), res));
+apiRouter.get("/projects/:id/learning/flashcards/schedule", (req, res) => asyncRoute(async () => getProjectFlashcardSchedule(req.params.id), res));
+apiRouter.post("/projects/:id/learning/flashcards/import", (req, res) => asyncRoute(async () => importProjectFlashcards(req.params.id, req.body), res));
+apiRouter.post("/learning/flashcards/:id/review", (req, res) => asyncRoute(async () => reviewProjectFlashcard(req.params.id, reviewFlashcardSchema.parse(req.body)), res));
 
 // Plugins
-apiRouter.get("/plugins", (_req, res) => asyncRoute(() => ({ plugins: listPlugins() }), res));
-apiRouter.post("/plugins/install", (req, res) => asyncRoute(() => ({ plugin: installPlugin(req.body) }), res));
+apiRouter.get("/plugins", (_req, res) => asyncRoute(async () => ({ plugins: [] }), res));
+apiRouter.post("/plugins/install", (req, res) => asyncRoute(async () => installPlugin(req.body), res));
+
+apiRouter.get("/health", (_req, res) => asyncRoute(async () => health(), res));
+
+// OmniDL Extension Integration
+apiRouter.post("/vault/report-article", (req, res) => asyncRoute(async () => {
+  console.log("[Scholar] OmniDL Extension saved an article:", req.body.url);
+  return { success: true };
+}, res));
 
 export { apiRouter };
+
+

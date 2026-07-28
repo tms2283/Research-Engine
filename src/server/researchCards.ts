@@ -1,5 +1,10 @@
 import type { ClaimRecord, CitationRecord, DocumentRecord, Passage, Source, SourceKind, SupportStatus, TrustLabel } from "../shared/types";
 import { keywords } from "./utils";
+import { getDb } from "./db/index";
+import { listSources, listDocuments } from "./hub/sources";
+import { listClaims, listCitations } from "./hub/evidence";
+import { getProject } from "./hub/projects";
+import { rowPassage, Row } from "./hub/common";
 
 export type SourceCardWarning = "metadata_only" | "not_ready" | "low_word_count" | "text_quality_issue";
 
@@ -299,4 +304,27 @@ function unique<T>(items: T[]) {
 function clamp(value: string, max: number) {
   const clean = value.replace(/\s+/g, " ").trim();
   return clean.length > max ? `${clean.slice(0, max - 3)}...` : clean;
+}
+
+export function getResearchCards(projectId: string) {
+  getProject(projectId);
+  const db = getDb();
+  const sources = listSources(projectId);
+  const documents = listDocuments(projectId);
+  const passages = db.prepare("select * from passages where project_id = ? order by source_id, ordinal")
+    .all(projectId)
+    .map((row) => rowPassage(row as Row));
+  const sourceCards = sources.map((source) => buildSourceCard(source, documents, passages));
+  const passageCards = buildPassageCards(passages, sources);
+  const claimCards = buildClaimCards(listClaims(projectId), listCitations(projectId));
+  const conceptCards = buildConceptCards(sourceCards, passageCards);
+  return {
+    cardSetVersion: 1,
+    projectId,
+    sourceCards,
+    passageCards,
+    claimCards,
+    conceptCards,
+    coverageCard: buildCoverageCard(projectId, sourceCards)
+  };
 }

@@ -56,7 +56,7 @@ describe("client api", () => {
       })
     } as Response);
 
-    await expect(api.createProject({ name: "x" })).rejects.toThrow("Request validation failed");
+    await expect(api.createProject({ name: "x", description: null })).rejects.toThrow("Request validation failed");
   });
 
   it("updates and deletes projects through the project endpoints", async () => {
@@ -72,6 +72,7 @@ describe("client api", () => {
             description: null,
             defaultDepth: "expert",
             autonomyLevel: "guided",
+            egressMode: "allow_configured_providers",
             createdAt: "2026-05-07T00:00:00.000Z",
             updatedAt: "2026-05-07T01:00:00.000Z"
           }
@@ -98,7 +99,7 @@ describe("client api", () => {
   });
 
   it("imports a project bundle through the import endpoint", async () => {
-    const bundle = {
+    const bundle: ProjectBundle = {
       bundleVersion: 1,
       appVersion: "0.1.0",
       schemaVersion: 1,
@@ -109,6 +110,8 @@ describe("client api", () => {
         description: null,
         defaultDepth: "student",
         autonomyLevel: "guided",
+        egressMode: "allow_configured_providers",
+        archivedAt: null,
         createdAt: "2026-05-07T00:00:00.000Z",
         updatedAt: "2026-05-07T00:00:00.000Z"
       },
@@ -125,8 +128,11 @@ describe("client api", () => {
       tasks: [],
       agentRuns: [],
       pluginInstalls: [],
+      activity: [],
+      chatMessages: [],
+      providerSettings: [],
       graph: { nodes: [], edges: [] }
-    } satisfies ProjectBundle;
+    };
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
       status: 200,
@@ -169,6 +175,7 @@ describe("client api", () => {
             kind: "text",
             title: "Renamed Source",
             uri: null,
+            hash: "h1",
             trustLabel: "primary_source",
             status: "ready",
             summary: "Updated summary",
@@ -185,7 +192,7 @@ describe("client api", () => {
       } as Response);
 
     const updated = await api.updateSource("src_settings", { title: "Renamed Source", trustLabel: "primary_source" });
-    const deleted = await api.deleteSource("src_settings");
+    const deleted = await api.deleteSource("proj_1", "src_settings");
 
     expect(updated.source.title).toBe("Renamed Source");
     expect(deleted.deleted).toBe(true);
@@ -193,7 +200,7 @@ describe("client api", () => {
       method: "PATCH",
       body: JSON.stringify({ title: "Renamed Source", trustLabel: "primary_source" })
     }));
-    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/sources/src_settings", expect.objectContaining({
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/projects/proj_1/sources/src_settings", expect.objectContaining({
       method: "DELETE"
     }));
   });
@@ -303,7 +310,7 @@ describe("client api", () => {
     expect(learningPath.visualType).toBe("learning_path");
     expect(comparison.visualType).toBe("source_comparison_table");
     expect(timeline.visualType).toBe("source_timeline");
-    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/visual-specs", expect.any(Object));
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/visual-specs/definitions", expect.any(Object));
     expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/projects/proj_concepts/visual-specs/concept-map", expect.any(Object));
     expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/projects/proj_concepts/visual-specs/claim-evidence-matrix", expect.any(Object));
     expect(fetchMock).toHaveBeenNthCalledWith(4, "/api/projects/proj_concepts/visual-specs/learning-path", expect.any(Object));
@@ -332,7 +339,7 @@ describe("client api", () => {
     const result = await api.exportObsidianVault("proj_vault");
 
     expect(result.files[0].path).toBe("README.md");
-    expect(fetchMock).toHaveBeenCalledWith("/api/projects/proj_vault/obsidian-vault", expect.objectContaining({
+    expect(fetchMock).toHaveBeenCalledWith("/api/projects/proj_vault/export/obsidian", expect.objectContaining({
       headers: expect.objectContaining({
         "content-type": "application/json"
       })

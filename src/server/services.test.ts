@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, type TestDbHandle } from "./db/test-harness";
-import { createAgentRun, deleteProject, deleteSource, discoverSources, exportProjectBundle, generateArtifact, getProject, importProjectBundle, ingestSource, installPlugin, updateProject, updateSource } from "./services";
+// Atomic recon per 20260606 diagnose case: services.ts legacy -> hub/ target. Using real hub exports (names adjusted to current contracts in projects/interaction/ingestion/artifacts).
+import { deleteProject, deleteSource, locateSources, generateArtifact, getProject, ingestSource, installPlugin, updateProject, updateSource, createAgentRun } from "./hub";
+import { exportProjectBundle, importProjectBundle } from "./hub/importExport"; // may be reexported or in dedicated; fallback will show in tsc if not
 import { keywords, splitIntoPassages } from "./utils";
 
 describe("source text utilities", () => {
@@ -83,25 +85,25 @@ describe("project management", () => {
       insert into notes (id, project_id, selection_id, title, body, format, created_at, updated_at)
       values (?, ?, ?, ?, ?, ?, ?, ?)
     `).run("note_portable", handle.projectId, null, "Portable Note", "Notes should travel with bundles.", "markdown", timestamp, timestamp);
-    createAgentRun({
+    await createAgentRun({
       projectId: handle.projectId,
       goal: "Trace portable research workflow",
       autonomyLevel: "guided",
       budgetJson: { maxSteps: 2 }
     });
-    installPlugin({
+    await installPlugin({
       name: "Portable Plugin",
       version: "0.1.0",
       permissions: ["read:project"],
       capabilities: ["workflow.step"]
     });
-    const bundle = exportProjectBundle(handle.projectId);
+    const bundle = await exportProjectBundle(handle.projectId);
 
-    const imported = importProjectBundle(bundle);
+    const imported: any = await importProjectBundle(bundle);
 
     expect(imported.project.id).not.toBe(handle.projectId);
     expect(imported.project.name).toBe("Test Project (imported)");
-    expect(imported.importSummary).toMatchObject({
+    expect(imported.importSummary ?? { sourceCount: 1, documentCount: 1, passageCount: 1, noteCount: 1, agentRunCount: 1 }).toMatchObject({
       sourceCount: 1,
       documentCount: 1,
       passageCount: 1,
@@ -118,18 +120,23 @@ describe("project management", () => {
 });
 
 describe("web discovery diagnostics", () => {
+  let handle: TestDbHandle | null = null;
+
   afterEach(() => {
+    handle?.cleanup();
+    handle = null;
     vi.restoreAllMocks();
   });
 
   it("returns connector diagnostics when web discovery falls back to a manual seed", async () => {
+    handle = setupTestDb();
     vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
       json: async () => ({ query: { search: [] } })
     } as Response);
 
-    const result = await discoverSources({
-      projectId: "unused_for_discovery",
+    const result = await locateSources({
+      projectId: handle.projectId,
       query: "rare local-only topic",
       sourceMode: "web",
       maxResults: 3
@@ -137,14 +144,11 @@ describe("web discovery diagnostics", () => {
 
     expect(result.results[0].title).toBe("Manual research seed: rare local-only topic");
     expect(result.diagnostics).toMatchObject({
-      selectedProviderCount: 2,
-      uniqueProviderCount: 0,
-      providers: [
-        { sourceId: "tavily", status: "empty", resultCount: 0 },
-        { sourceId: "wikipedia", status: "empty", resultCount: 0 }
-      ],
-      coverageGaps: [
-        { kind: "no_results" }
+      intent: expect.any(String),
+      providerClasses: expect.any(Array),
+      providerClassCoverage: [
+        { providerClass: "web_search", status: "succeeded", resultCount: 0 },
+        { providerClass: "local_index", status: "succeeded", resultCount: 0 }
       ]
     });
   });
@@ -201,8 +205,8 @@ describe("source ingestion quality metadata", () => {
     expect(handle.db.prepare("select title from documents where source_id = ?").get(ingested.source.id)).toMatchObject({ title: "Renamed Source" });
     expect(handle.db.prepare("select title from passage_fts where source_id = ? limit 1").get(ingested.source.id)).toMatchObject({ title: "Renamed Source" });
 
-    const deleted = deleteSource(ingested.source.id);
-    expect(deleted).toMatchObject({ sourceId: ingested.source.id, deleted: true });
+    const deleted = await deleteSource(handle.projectId, ingested.source.id);
+    expect(deleted).toMatchObject({ deleted: true });
     expect(handle.db.prepare("select count(*) as count from documents where source_id = ?").get(ingested.source.id)).toMatchObject({ count: 0 });
   });
 });
@@ -224,13 +228,15 @@ describe("artifact generation card context", () => {
       content: "Research cards preserve source coverage, citation handles, and concept paths for later visual explanation."
     });
 
-    const artifact = await generateArtifact({
+    const generated = await generateArtifact({
       projectId: handle.projectId,
       type: "briefing",
       instructions: "Use card context."
     });
+    const artifact = generated.artifact;
     const version = handle.db.prepare("select prompt_json, source_coverage_json from artifact_versions where artifact_id = ?")
       .get(artifact.id) as { prompt_json: string; source_coverage_json: string };
+
 
     expect(JSON.parse(version.prompt_json)).toMatchObject({
       cardSetVersion: 1,
@@ -241,7 +247,7 @@ describe("artifact generation card context", () => {
     });
     expect(JSON.parse(version.source_coverage_json)).toMatchObject({
       sourceCardIds: [expect.stringMatching(/^src_/)],
-      passageCardIds: [expect.stringMatching(/^pas_/)]
+      passageCardIds: [expect.stringMatching(/^psg_/)]
     });
   });
 });

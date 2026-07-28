@@ -4,9 +4,9 @@ import {
   getAgentRun,
   approveAgentStep,
   updateAgentRun
-} from "./services/agents";
+} from "./hub/agents";
 import { setupTestDb, type TestDbHandle } from "./db/test-harness";
-import { embeddingRegistry } from "./services/embeddingRegistry";
+import { embeddingRegistry } from "./hub/embeddingRegistry";
 
 describe("Phase F Agentic Intelligence", () => {
   let handle: TestDbHandle;

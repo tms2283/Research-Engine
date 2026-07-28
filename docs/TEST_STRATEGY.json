@@ -1,0 +1,30 @@
+{
+  "codebaseIntrinsic": {
+    "language": "TypeScript/React/Node",
+    "architecture": "Monolith Desktop-style Local Web App",
+    "criticalModules": ["ingestion", "locator", "retrieval", "evidence", "providers"],
+    "technicalDebt": "High (Schema mismatches, broken imports from recent refactor)"
+  },
+  "platformRuntime": {
+    "target": "Node.js (Server) + Browser (Vite SPA)",
+    "storage": "Local better-sqlite3"
+  },
+  "deploymentInfrastructure": {
+    "model": "Local Executable / Bundled Server",
+    "environment": "User's local machine"
+  },
+  "data": {
+    "volume": "Low-to-Medium (Local user data)",
+    "sensitivity": "High (Personal research, API keys in .env, potentially PII in ingested sources)"
+  },
+  "userTraffic": {
+    "concurrent": "Single-tenant (Local)"
+  },
+  "compliance": {
+    "mandates": ["Strict Local-First Privacy", "Egress Policies"]
+  },
+  "riskDomain": {
+    "level": "High",
+    "threatEnvironment": "SSRF via malicious source ingestion, Path Traversal, API Key leakage"
+  }
+}

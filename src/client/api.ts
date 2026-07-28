@@ -1,6 +1,7 @@
 import type {
   AgentRun,
   AgentStep,
+  AgentRunBundle,
   Artifact,
   ArtifactType,
   ArtifactVersion,
@@ -16,531 +17,597 @@ import type {
   Passage,
   Project,
   ProjectBundle,
-  AgentRunBundle,
-  QualitySourceCatalogEntry,
-  ExcludedQualitySourceCatalogEntry,
+  ProjectSnapshot,
   SearchResult,
   SelectionRecord,
   Source,
   SourceKind,
+  TaskRecord,
+  ProviderCapabilitySetting,
+  TrustLabel,
   SupportStatus,
-  TaskRecord
+  LocateMode,
+  LocateIntent,
+  LocateResult,
+  LocateResponse,
+  LocateSourceType,
+  LocatorProviderClass,
+  LocatorQueryPlan,
+  LocatorQueryVariant,
+  LocatorProviderMetadata,
+  LocatorWatchlist,
+  LocatorWatchlistEvent,
+  LocatorWatchlistRunSummary,
+  ProviderTestResult,
+  SourceCoverageVisualSpecPayload,
+  ConceptMapVisualSpecPayload,
+  ClaimEvidenceMatrixVisualSpecPayload,
+  LearningPathVisualSpecPayload,
+  SourceComparisonVisualSpecPayload,
+  SourceTimelineVisualSpecPayload,
+  VisualSpecDefinition,
+  DiscoveryResult,
+  DiscoveryDiagnostics,
+  DocumentPayload,
+  ProviderStatus,
+  QualitySourceCatalogPayload,
+  RawAgentStep,
+  VisualSpecDefinitionsPayload,
+  DiscoveryProviderStatus,
+  ObsidianNoteInput,
+  SourceAuditPayload,
+  PluginInstallRecord,
+  RetrievalConfig,
+  RetrievalAuditRecord
 } from "../shared/types";
 
-export interface ProjectSnapshot {
-  project: Project;
-  sources: Source[];
-  documents: DocumentRecord[];
-  artifacts: Artifact[];
-  artifactVersions: ArtifactVersion[];
-  claims: ClaimRecord[];
-  citations: CitationRecord[];
-  markups: MarkupRecord[];
-  tasks: TaskRecord[];
-  selections: SelectionRecord[];
-  notes: NoteRecord[];
-  agentRuns: AgentRunBundle[];
-}
+const API_BASE = "/api";
 
-export interface RawAgentRun {
-  id: string;
-  project_id?: string;
-  projectId?: string;
-  goal: string;
-  autonomy_level?: AutonomyLevel;
-  autonomyLevel?: AutonomyLevel;
-  status: string;
-  budget_json?: string | Record<string, unknown>;
-  budgetJson?: Record<string, unknown>;
-  created_at?: string;
-  createdAt?: string;
-  updated_at?: string;
-  updatedAt?: string;
-}
-
-export interface RawAgentStep {
-  id: string;
-  run_id?: string;
-  runId?: string;
-  role: string;
-  status: string;
-  input_json?: string | Record<string, unknown>;
-  inputJson?: Record<string, unknown>;
-  output_json?: string | Record<string, unknown>;
-  outputJson?: Record<string, unknown>;
-  created_at?: string;
-  createdAt?: string;
-  completed_at?: string | null;
-  completedAt?: string | null;
-}
-
-export interface DocumentPayload {
-  document: DocumentRecord;
-  source: Source | null;
-  passages: Passage[];
-}
-
-export interface DiscoverResult {
-  title: string;
-  uri: string | null;
-  description: string;
-  kind: SourceKind;
-  trustLabel: Source["trustLabel"];
-  content?: string;
-  sourceId?: string;
-  sourceName?: string;
-  dedupeKey?: string;
-  providerScore?: number;
-  redundancyCount?: number;
-  supportingRepeats?: Array<{
-    title: string;
-    uri: string | null;
-    sourceId: string;
-    score: number;
-    dedupeKey: string;
-    redundancyReason?: "near_title";
-    similarity?: number;
-  }>;
-}
-
-export interface DiscoveryDiagnostics {
-  providers: Array<{
-    sourceId: string;
-    sourceName: string;
-    status: "succeeded" | "failed" | "empty";
-    resultCount: number;
-    error?: string;
-  }>;
-  coverageGaps: Array<{
-    kind: "provider_failed" | "low_provider_diversity" | "no_results";
-    label: string;
-    detail: string;
-  }>;
-  redundantRecordCount: number;
-  uniqueProviderCount: number;
-  selectedProviderCount: number;
-}
-
-export interface ProviderStatus {
-  gemini: { configured: boolean; capabilities: string[] };
-  elevenLabs: { configured: boolean; capabilities: string[]; model: string; voicesConfigured: boolean };
-  tavily: { configured: boolean; capabilities: string[] };
-  localFallback: { configured: boolean; capabilities: string[] };
-}
-
-export interface QualitySourceCatalogPayload {
-  sources: QualitySourceCatalogEntry[];
-  excludedSources: ExcludedQualitySourceCatalogEntry[];
-}
-
-export interface ResearchCardPayload {
-  cardSetVersion: 1;
-  projectId: string;
-  sourceCards: Array<{
-    cardVersion: 1;
-    sourceId: string;
-    title: string;
-    kind: SourceKind;
-    uri: string | null;
-    trustLabel: Source["trustLabel"];
-    status: Source["status"];
-    citationHandle: string;
-    wordCount: number;
-    passageCount: number;
-    tokenEstimate: number;
-    keywords: string[];
-    identifiers: Record<string, string>;
-    providerProvenance: Record<string, unknown>;
-    passageIds: string[];
-    warnings: string[];
-    updatedAt: string;
-  }>;
-  passageCards: Array<{
-    cardVersion: 1;
-    passageId: string;
-    sourceId: string;
-    documentId: string;
-    citationHandle: string;
-    heading: string | null;
-    excerpt: string;
-    tokenEstimate: number;
-    keywords: string[];
-  }>;
-  claimCards: Array<{
-    cardVersion: 1;
-    claimId: string;
-    claimText: string;
-    supportStatus: SupportStatus;
-    trustLabel: Source["trustLabel"];
-    confidence: number;
-    sourceRefs: string[];
-    passageRefs: string[];
-    citationRefs: string[];
-  }>;
-  conceptCards: Array<{
-    cardVersion: 1;
-    conceptId: string;
-    label: string;
-    weight: number;
-    sourceRefs: string[];
-    passageRefs: string[];
-  }>;
-  coverageCard: {
-    cardVersion: 1;
-    projectId: string;
-    sourceCount: number;
-    readySourceCount: number;
-    passageCount: number;
-    tokenEstimate: number;
-    kindDistribution: Record<string, number>;
-    trustDistribution: Record<string, number>;
-    coverageGaps: Array<{ kind: string; label: string; detail: string }>;
-  };
-}
-
-export interface SourceCoverageVisualSpecPayload {
-  specVersion: 1;
-  visualType: "source_coverage_map";
-  renderer: "rcc.sourceCoverageMap.v1";
-  title: string;
-  sourceRefs: string[];
-  passageRefs: string[];
-  nodes: Array<{
-    id: string;
-    label: string;
-    kind: "coverage" | "source";
-    weight: number;
-    sourceRef?: string;
-    citationHandle?: string;
-    metadata: Record<string, unknown>;
-  }>;
-  edges: Array<{
-    source: string;
-    target: string;
-    kind: "represents";
-    weight: number;
-  }>;
-  annotations: Array<{
-    kind: "coverage_gap" | "source_warning";
-    label: string;
-    detail: string;
-    sourceRef?: string;
-  }>;
-  data: {
-    sourceCount: number;
-    readySourceCount: number;
-    passageCount: number;
-    tokenEstimate: number;
-    kindDistribution: Record<string, number>;
-    trustDistribution: Record<string, number>;
-  };
-}
-
-export interface ConceptMapVisualSpecPayload {
-  specVersion: 1;
-  visualType: "concept_map";
-  renderer: "rcc.conceptMap.v1";
-  title: string;
-  sourceRefs: string[];
-  passageRefs: string[];
-  nodes: Array<{
-    id: string;
-    label: string;
-    kind: "concept" | "source";
-    weight: number;
-    sourceRef?: string;
-    citationHandle?: string;
-    metadata: Record<string, unknown>;
-  }>;
-  edges: Array<{
-    source: string;
-    target: string;
-    kind: "appears_in" | "related_to";
-    weight: number;
-  }>;
-  annotations: Array<{
-    kind: "coverage_gap" | "source_warning";
-    label: string;
-    detail: string;
-    sourceRef?: string;
-  }>;
-  data: {
-    topConcepts: Array<{
-      label: string;
-      sourceCount: number;
-      passageCount: number;
-      weight: number;
-    }>;
-    sourceCount: number;
-    conceptCount: number;
-  };
-}
-
-export interface VisualSpecDefinitionsPayload {
-  registryVersion: 1;
-  visualSpecs: Array<{
-    visualType: "source_coverage_map" | "concept_map" | "claim_evidence_matrix" | "learning_path" | "source_comparison_table" | "source_timeline";
-    renderer: "rcc.sourceCoverageMap.v1" | "rcc.conceptMap.v1" | "rcc.claimEvidenceMatrix.v1" | "rcc.learningPath.v1" | "rcc.sourceComparisonTable.v1" | "rcc.sourceTimeline.v1";
-    label: string;
-    intents: string[];
-    requiredCards: string[];
-    tokenSavingRole: string;
-  }>;
-}
-
-export interface ClaimEvidenceMatrixVisualSpecPayload {
-  specVersion: 1;
-  visualType: "claim_evidence_matrix";
-  renderer: "rcc.claimEvidenceMatrix.v1";
-  title: string;
-  claimRefs: string[];
-  sourceRefs: string[];
-  passageRefs: string[];
-  nodes: Array<{ id: string; label: string; kind: string; weight: number; metadata: Record<string, unknown> }>;
-  edges: Array<{ source: string; target: string; kind: string; weight: number }>;
-  annotations: Array<{ kind: "coverage_gap" | "source_warning"; label: string; detail: string; sourceRef?: string }>;
-  data: {
-    statusColumns: Array<{ status: SupportStatus; count: number }>;
-    rows: Array<{
-      claimRef: string;
-      claimText: string;
-      supportStatus: SupportStatus;
-      confidence: number;
-      sourceRefs: string[];
-      passageRefs: string[];
-      evidenceCount: number;
-    }>;
-  };
-}
-
-export interface LearningPathVisualSpecPayload {
-  specVersion: 1;
-  visualType: "learning_path";
-  renderer: "rcc.learningPath.v1";
-  title: string;
-  sourceRefs: string[];
-  passageRefs: string[];
-  nodes: Array<{ id: string; label: string; kind: "concept"; weight: number; metadata: Record<string, unknown> }>;
-  edges: Array<{ source: string; target: string; kind: "prerequisite"; weight: number }>;
-  annotations: Array<{ kind: "coverage_gap" | "source_warning"; label: string; detail: string; sourceRef?: string }>;
-  data: {
-    steps: Array<{
-      stepNumber: number;
-      conceptRef: string;
-      label: string;
-      sourceCount: number;
-      passageCount: number;
-      weight: number;
-    }>;
-  };
-}
-
-export interface SourceComparisonVisualSpecPayload {
-  specVersion: 1;
-  visualType: "source_comparison_table";
-  renderer: "rcc.sourceComparisonTable.v1";
-  title: string;
-  sourceRefs: string[];
-  passageRefs: string[];
-  nodes: Array<{ id: string; label: string; kind: "source"; weight: number; sourceRef?: string; citationHandle?: string; metadata: Record<string, unknown> }>;
-  edges: Array<{ source: string; target: string; kind: string; weight: number }>;
-  annotations: Array<{ kind: "coverage_gap" | "source_warning"; label: string; detail: string; sourceRef?: string }>;
-  data: {
-    columns: string[];
-    rows: Array<{
-      sourceRef: string;
-      source: string;
-      kind: string;
-      trust: string;
-      status: string;
-      passages: number;
-      warnings: string[];
-      keywords: string[];
-    }>;
-  };
-}
-
-export interface SourceTimelineVisualSpecPayload {
-  specVersion: 1;
-  visualType: "source_timeline";
-  renderer: "rcc.sourceTimeline.v1";
-  title: string;
-  sourceRefs: string[];
-  passageRefs: string[];
-  nodes: Array<{ id: string; label: string; kind: "source"; weight: number; sourceRef?: string; citationHandle?: string; metadata: Record<string, unknown> }>;
-  edges: Array<{ source: string; target: string; kind: string; weight: number }>;
-  annotations: Array<{ kind: "coverage_gap" | "source_warning"; label: string; detail: string; sourceRef?: string }>;
-  data: {
-    events: Array<{
-      sourceRef: string;
-      label: string;
-      date: string;
-      trustLabel: string;
-      status: string;
-    }>;
-  };
-}
-
-export interface ObsidianVaultPayload {
-  vaultVersion: 1;
-  projectId: string;
-  files: Array<{
-    path: string;
-    kind: "index" | "source" | "note" | "artifact" | "concept";
-    content: string;
-    refId?: string;
-  }>;
-  manifest: {
-    fileCount: number;
-    sourceCount: number;
-    conceptCount: number;
-    noteCount: number;
-    artifactCount: number;
-    backlinkCount: number;
-  };
-}
-
-const API_BASE = import.meta.env.VITE_API_BASE || "/api";
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...init,
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
     headers: {
       "content-type": "application/json",
-      ...(init?.headers || {})
+      ...options.headers
     }
   });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const message = typeof data?.error === "string"
-      ? data.error
-      : typeof data?.error?.message === "string"
-        ? data.error.message
-        : `Request failed: ${response.status}`;
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({ message: "Unknown error" }));
+    const message = typeof error?.error === "object" && error.error?.message
+      ? error.error.message
+      : (error.message || res.statusText);
     throw new Error(message);
   }
-  return data as T;
+  return res.json();
 }
 
-function body(value: unknown): RequestInit {
-  return { method: "POST", body: JSON.stringify(value) };
+const jsonBody = (data: any) => ({ body: JSON.stringify(data) });
+
+export interface InsightReportPayload {
+  id: string;
+  projectId: string;
+  prompt: string;
+  mode: "standard" | "serendipity" | "breakthrough";
+  frameworks: string[];
+  connections: Array<{ fromRef: string; toRef: string; bridge: string; novelty: string }>;
+  tensions: Array<{ claimA: string; claimB: string; refs: string[] }>;
+  hypotheses: Array<{ statement: string; supportingRefs: string[]; falsificationTest?: string; novelty: string }>;
+  synthesisMarkdown: string;
+  groundingScore: number;
+  groundingWarnings: string[];
+  groundingDetails?: {
+    totalCitations: number;
+    invalidCitations: number[];
+    unsupportedClaims: Array<{ claim: string; citationIndex: number }>;
+  };
+  passages: SearchResult[];
+  createdAt: string;
 }
 
-function patch(value: unknown): RequestInit {
-  return { method: "PATCH", body: JSON.stringify(value) };
+export interface SerendipityGraphVisualSpecPayload {
+  specVersion: number;
+  visualType: string;
+  projectId: string;
+  insightReportId: string | null;
+  data: {
+    mode: string;
+    prompt: string;
+    pairCount: number;
+    pairs: Array<{
+      fromId: string;
+      toId: string;
+      fromLabel: string;
+      toLabel: string;
+      semanticDistance: number;
+      bridge?: string;
+      novelty?: string;
+    }>;
+  };
+  nodes: Array<{ id: string; label: string; sourceRef?: string; citationHandle?: string; metadata?: Record<string, unknown> }>;
+  edges: Array<{ source: string; target: string; weight: number; label?: string }>;
+  annotations: Array<{ label: string; detail: string }>;
+}
+
+export interface ObscureAcademicDiscoveryPayload {
+  tier: string;
+  tierLabel: string;
+  query: string;
+  results: Array<{
+    title: string;
+    uri: string | null;
+    description: string;
+    sourceId: string;
+    sourceName?: string;
+    obscureScore: number;
+    obscureTier: string;
+    obscureSignals: string[];
+  }>;
+  diagnostics: Record<string, unknown>;
+  tiers?: Array<{ id: string; label: string; description: string }>;
+}
+
+export interface GraphQueryPayload {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  stats: {
+    nodeCount: number;
+    edgeCount: number;
+    kindCounts: Record<string, number>;
+    edgeKindCounts: Record<string, number>;
+    viewMode: string;
+  };
+  clusters?: Array<{ sourceId: string; label: string; childNodeIds: string[] }>;
+  sankey?: { stages: Array<{ id: string; label: string; kind: string }>; links: Array<{ source: string; target: string; value: number; kind: string }>; nodeLabels: Record<string, string> };
+  argumentMap?: { arguments: Array<Record<string, unknown>>; toulminLegend: string[] };
+  constellation?: { bridgeCount: number };
+}
+
+export interface AutoResearchOutlineNodePayload {
+  id: string;
+  label: string;
+  category: "core" | "context" | "subtopic" | "media" | "market" | "evidence" | "custom";
+  rationale: string;
+  suggestedDepth: number;
+  note?: string;
+  order?: number;
+}
+
+export interface AutoResearchCoverageDetailPayload {
+  score: number;
+  hits: Array<{ projectId: string; passageId: string; sourceId: string; title: string; score: number }>;
+  workspaceProjects: number;
+}
+
+export interface AutoResearchOutlinePayload {
+  topic: string;
+  preset: "quick" | "medium" | "full";
+  generatedAt: string;
+  nodes: AutoResearchOutlineNodePayload[];
 }
 
 export const api = {
+  // Projects
   listProjects: () => request<{ projects: Project[] }>("/projects"),
-  providerStatus: () => request<ProviderStatus>("/providers/status"),
-  createProject: (payload: { name: string; description?: string; defaultDepth?: DepthMode; autonomyLevel?: AutonomyLevel }) =>
-    request<{ project: Project }>("/projects", body(payload)),
-  updateProject: (projectId: string, payload: { name?: string; description?: string | null; defaultDepth?: DepthMode; autonomyLevel?: AutonomyLevel }) =>
-    request<{ project: Project }>(`/projects/${projectId}`, patch(payload)),
-  deleteProject: (projectId: string) => request<{ projectId: string; deleted: true }>(`/projects/${projectId}`, { method: "DELETE" }),
-  importProject: (bundle: ProjectBundle) => request<{
-    project: Project;
-    importSummary: {
-      bundleVersion: number;
-      sourceCount: number;
-      documentCount: number;
-      passageCount: number;
-      artifactCount: number;
-      noteCount: number;
-      taskCount: number;
-      agentRunCount: number;
-      pluginInstallCount: number;
-      graphNodeCount: number;
-      graphEdgeCount: number;
-    };
-  }>("/projects/import", body(bundle)),
-  getProject: (projectId: string) => request<ProjectSnapshot>(`/projects/${projectId}`),
-  exportProject: (projectId: string) => request<ProjectBundle>(`/projects/${projectId}/export`),
-  exportObsidianVault: (projectId: string) => request<ObsidianVaultPayload>(`/projects/${projectId}/obsidian-vault`),
-  getResearchCards: (projectId: string) => request<ResearchCardPayload>(`/projects/${projectId}/research-cards`),
-  getVisualSpecDefinitions: () => request<VisualSpecDefinitionsPayload>("/visual-specs"),
-  getSourceCoverageVisualSpec: (projectId: string) =>
-    request<SourceCoverageVisualSpecPayload>(`/projects/${projectId}/visual-specs/source-coverage`),
-  getConceptMapVisualSpec: (projectId: string) =>
-    request<ConceptMapVisualSpecPayload>(`/projects/${projectId}/visual-specs/concept-map`),
-  getClaimEvidenceMatrixVisualSpec: (projectId: string) =>
-    request<ClaimEvidenceMatrixVisualSpecPayload>(`/projects/${projectId}/visual-specs/claim-evidence-matrix`),
-  getLearningPathVisualSpec: (projectId: string) =>
-    request<LearningPathVisualSpecPayload>(`/projects/${projectId}/visual-specs/learning-path`),
-  getSourceComparisonVisualSpec: (projectId: string) =>
-    request<SourceComparisonVisualSpecPayload>(`/projects/${projectId}/visual-specs/source-comparison`),
-  getSourceTimelineVisualSpec: (projectId: string) =>
-    request<SourceTimelineVisualSpecPayload>(`/projects/${projectId}/visual-specs/source-timeline`),
-  discoverSources: (payload: { projectId: string; query: string; sourceMode?: "all" | "academic" | "web"; maxResults?: number; sourceIds?: string[] }) =>
-    request<{ results: DiscoverResult[]; diagnostics?: DiscoveryDiagnostics }>("/sources/discover", body(payload)),
-  listQualitySources: () => request<QualitySourceCatalogPayload>("/quality-sources"),
+  getProject: (id: string) => request<ProjectSnapshot>(`/projects/${id}`),
+  createProject: (payload: any) =>
+    request<{ project: Project }>("/projects", { method: "POST", ...jsonBody(payload) }),
+  createDemoProject: () => request<{ project: Project; sourceCount: number; reused?: boolean }>("/projects/demo", { method: "POST" }),
+  updateProject: (id: string, patch: Partial<Project> & { archived?: boolean }) =>
+    request<{ project: Project }>(`/projects/${id}`, { method: "PATCH", ...jsonBody(patch) }),
+  deleteProject: (id: string) => request<{ success: boolean; deleted: boolean }>(`/projects/${id}`, { method: "DELETE" }),
+  importProject: (bundle: ProjectBundle) =>
+    request<{ project: Project; importSummary?: any }>("/projects/import", { method: "POST", ...jsonBody(bundle) }),
+  exportProject: (id: string) => request<ProjectBundle>(`/projects/${id}/export`),
+
+  // Sources
+  listSources: (projectId: string) => request<{ sources: Source[] }>(`/projects/${projectId}/sources`),
+  getSource: (sourceId: string) => request<Source>(`/sources/${sourceId}`),
+  addSource: (projectId: string, payload: { kind: SourceKind; title: string; uri?: string; content?: string; metadata?: any }) =>
+    request<{ source: Source }>(`/projects/${projectId}/sources`, { method: "POST", ...jsonBody(payload) }),
+  updateSource: (sourceId: string, patch: Partial<Source>) =>
+    request<{ source: Source }>(`/sources/${sourceId}`, { method: "PATCH", ...jsonBody(patch) }),
+  deleteSource: (projectId: string, sourceId: string) =>
+    request<{ success: boolean; deleted: boolean }>(`/projects/${projectId}/sources/${sourceId}`, { method: "DELETE" }),
+  ingestSource: (payload: any) =>
+    request<{ document: DocumentRecord; source: Source }>(`/projects/${payload.projectId}/sources/ingest`, { method: "POST", ...jsonBody(payload) }),
+  refreshSource: (sourceId: string, options: any) =>
+    request<{ document: DocumentRecord }>(`/sources/${sourceId}/refresh`, { method: "POST", ...jsonBody(options) }),
+  getSourceAudit: (sourceId: string) => request<SourceAuditPayload>(`/sources/${sourceId}/audit`),
+
+  // Documents
+  getDocument: (documentId: string) => request<DocumentPayload>(`/documents/${documentId}`),
+  getPassage: (passageId: string) => request<{ passage: Passage }>(`/passages/${passageId}`),
+
+  // Locator / Discovery
+  discoverSources: (payload: {
+    projectId: string;
+    query: string;
+    sourceMode?: string;
+    maxResults?: number;
+    sourceIds?: string[];
+    egress?: { approved: boolean; redaction: "none" | "mask_sensitive" };
+  }) =>
+    request<{ results: DiscoveryResult[]; diagnostics: DiscoveryDiagnostics }>("/discovery", { method: "POST", ...jsonBody(payload) }),
+  locateSources: (payload: any) =>
+    request<LocateResponse>(`/projects/${payload.projectId}/locate`, { method: "POST", ...jsonBody(payload) }),
+  planLocatorQuery: (projectId: string, query: string) =>
+    request<LocatorQueryPlan>(`/projects/${projectId}/locate/plan`, { method: "POST", ...jsonBody({ query }) }),
+  listLocatorRuns: (projectId: string) => request<{ runs: any[] }>(`/projects/${projectId}/locator/runs`),
+  listLocatorProviders: () => request<{ providers: LocatorProviderMetadata[] }>("/locator/providers"),
+  testLocatorProvider: (providerId: string) => request<ProviderTestResult>(`/locator/providers/${providerId}/test`),
+  listProviderSettings: (projectId: string) => request<ProviderCapabilitySetting[]>(`/projects/${projectId}/providers/settings`),
+  upsertProviderSetting: (projectId: string, payload: any) =>
+    request<{ id: string }>(`/projects/${projectId}/providers/settings`, { method: "POST", ...jsonBody(payload) }),
+  testProvider: (payload: any) => request<ProviderTestResult>("/locator/providers/test", { method: "POST", ...jsonBody(payload) }),
+
+  // Watchlists
+  listWatchlists: (projectId: string) => request<{ watchlists: LocatorWatchlist[] }>(`/projects/${projectId}/watchlists`),
+  createWatchlist: (projectId: string, watchlist: any) =>
+    request<{ watchlist: LocatorWatchlist }>(`/projects/${projectId}/watchlists`, { method: "POST", ...jsonBody(watchlist) }),
+  updateWatchlist: (projectId: string, id: string, patch: Partial<LocatorWatchlist>) =>
+    request<{ watchlist: LocatorWatchlist }>(`/projects/${projectId}/watchlists/${id}`, { method: "PATCH", ...jsonBody(patch) }),
+  deleteWatchlist: (projectId: string, id: string) =>
+    request<{ success: boolean }>(`/projects/${projectId}/watchlists/${id}`, { method: "DELETE" }),
+  runWatchlist: (projectId: string, id: string) =>
+    request<LocatorWatchlistRunSummary>(`/projects/${projectId}/watchlists/${id}/run`, { method: "POST" }),
+
+  // Quality Catalog
+  listQualitySources: () => request<QualitySourceCatalogPayload>("/quality-catalog"),
   addQualitySource: (payload: {
     name: string;
     url: string;
-    category: string;
-    accessType: QualitySourceCatalogEntry["accessType"];
+    category?: string;
+    accessType?: string;
     notes?: string;
     noManualSetupConfirmed: true;
-  }) => request<{ source: QualitySourceCatalogEntry }>("/quality-sources", body(payload)),
-  ingestSource: (payload: {
+  }) => request<{ id: string }>("/quality-catalog", { method: "POST", ...jsonBody(payload) }),
+
+  // Learning / FSRS
+  listDueFlashcards: (projectId: string) =>
+    request<{ dueCount: number; cards: Array<{ id: string; front: string; back: string; scheduling: Record<string, unknown> }> }>(
+      `/projects/${projectId}/learning/flashcards/due`
+    ),
+  getFlashcardSchedule: (projectId: string) =>
+    request<{ totalCards: number; dueNow: number; dueTomorrow: number; nextDueAt: string | null }>(
+      `/projects/${projectId}/learning/flashcards/schedule`
+    ),
+  importFlashcards: (projectId: string, payload: { artifactId?: string; cards?: Array<{ front: string; back: string }> }) =>
+    request<{ imported: number; ids: string[] }>(`/projects/${projectId}/learning/flashcards/import`, { method: "POST", ...jsonBody(payload) }),
+  reviewFlashcard: (cardId: string, rating: "again" | "hard" | "good" | "easy") =>
+    request<{ id: string; front: string; back: string; scheduling: Record<string, unknown> }>(
+      `/learning/flashcards/${cardId}/review`,
+      { method: "POST", ...jsonBody({ rating }) }
+    ),
+
+  // Intelligence
+  search: (projectId: string, query: string, limit?: number) =>
+    request<{ results: SearchResult[] }>(`/projects/${projectId}/search`, { method: "POST", ...jsonBody({ query, limit }) }),
+  ask: (payload: any) =>
+    request<{ answer: string; grounding: any; messageId?: string; related?: SearchResult[] }>(`/projects/${payload.projectId}/ask`, { method: "POST", ...jsonBody(payload) }),
+  chatSources: (payload: any) =>
+    request<{ answer: string; grounding: any; messageId?: string; related?: SearchResult[] }>(`/projects/${payload.projectId}/ask`, { method: "POST", ...jsonBody(payload) }),
+  explainSelection: (payload: any) =>
+    request<{ explanation: string }>(`/projects/${payload.projectId}/explain`, { method: "POST", ...jsonBody(payload) }),
+  hybridSearch: (payload: any) =>
+    request<{ results: SearchResult[] }>(`/projects/${payload.projectId}/search`, { method: "POST", ...jsonBody(payload) }),
+
+  // Graph
+  graph: (projectId: string, options?: {
+    refId?: string;
+    viewMode?: string;
+    kinds?: string[];
+    minConfidence?: number;
+    search?: string;
+    centerNodeId?: string;
+    depth?: number;
+    sync?: boolean;
+    limit?: number;
+    asOf?: string;
+    constellationProjectIds?: string[];
+  }) => {
+    const params = new URLSearchParams();
+    if (options?.refId) params.set("refId", options.refId);
+    if (options?.viewMode) params.set("viewMode", options.viewMode);
+    if (options?.minConfidence != null) params.set("minConfidence", String(options.minConfidence));
+    if (options?.search) params.set("search", options.search);
+    if (options?.centerNodeId) params.set("centerNodeId", options.centerNodeId);
+    if (options?.depth != null) params.set("depth", String(options.depth));
+    if (options?.sync != null) params.set("sync", String(options.sync));
+    if (options?.limit != null) params.set("limit", String(options.limit));
+    if (options?.asOf) params.set("asOf", options.asOf);
+    if (options?.kinds?.length) params.set("kinds", options.kinds.join(","));
+    if (options?.constellationProjectIds?.length) params.set("constellationProjectIds", options.constellationProjectIds.join(","));
+    const qs = params.toString();
+    return request<GraphQueryPayload>(`/projects/${projectId}/graph${qs ? `?${qs}` : ""}`);
+  },
+  suggestGraphView: (projectId: string, intent?: string) =>
+    request<{ viewMode: string; diagramType: string; confidence: number; rationale: string; alternatives: Array<{ viewMode: string; rationale: string }> }>(
+      `/projects/${projectId}/graph/suggest-view${intent ? `?intent=${encodeURIComponent(intent)}` : ""}`
+    ),
+  explainGraphEdge: (projectId: string, edgeId: string) =>
+    request<{ edgeId: string; kind: string; summary: string; provenance: string; evidence: Record<string, unknown>; confidence: string; inspectHints: string[] }>(
+      `/projects/${projectId}/graph/edges/${edgeId}/explain`
+    ),
+  createHypothesis: (payload: { projectId: string; statement: string; falsificationTest?: string; supportingNodeIds?: string[]; contraryNodeIds?: string[] }) =>
+    request<{ node: GraphNode }>(`/projects/${payload.projectId}/graph/hypotheses`, { method: "POST", ...jsonBody(payload) }),
+  saveGraphSnapshot: (projectId: string, label?: string) =>
+    request<{ snapshotId: string; createdAt: string; nodeCount: number; edgeCount: number }>(`/projects/${projectId}/graph/snapshots`, { method: "POST", ...jsonBody({ label }) }),
+  listGraphSnapshots: (projectId: string) =>
+    request<{ snapshots: Array<{ id: string; label: string; createdAt: string; nodeCount: number; edgeCount: number }> }>(`/projects/${projectId}/graph/snapshots`),
+  diffProjectGraph: (projectId: string, baseline?: string) =>
+    request<{ baseline: string; summary: Record<string, number>; addedNodes: unknown[]; removedNodes: unknown[]; addedEdges: unknown[]; removedEdges: unknown[] }>(
+      `/projects/${projectId}/graph/diff${baseline ? `?baseline=${encodeURIComponent(baseline)}` : ""}`
+    ),
+  validateWhatIfEdge: (payload: { projectId: string; sourceNodeId: string; targetNodeId: string; kind?: string; hypothesis?: string }) =>
+    request<{ edge: GraphEdge; validation: { supported: boolean; confidence: number; recommendation: string } }>(
+      `/projects/${payload.projectId}/graph/what-if`, { method: "POST", ...jsonBody(payload) }
+    ),
+  confirmWhatIfEdge: (projectId: string, edgeId: string) =>
+    request<{ confirmed: boolean; edgeId: string }>(`/projects/${projectId}/graph/edges/${edgeId}/confirm-what-if`, { method: "POST" }),
+  scoutGraphIsomorphisms: (projectIds: string[]) =>
+    request<{ matches: Array<{ pattern: string; projectIds: string[]; confidence: number; rationale: string }>; bridgeCount: number; scannedProjects: number }>(
+      "/graph/isomorphism-scout", { method: "POST", ...jsonBody({ projectIds }) }
+    ),
+  getGraphAgentWorkspace: (projectId: string) =>
+    request<{ projectId: string; agentAnnotations: unknown[]; workspaceHints: string[]; focusNodes: Array<{ id: string; kind: string; label: string }> }>(
+      `/projects/${projectId}/graph/agent-workspace`
+    ),
+  suggestConstellationProjects: (projectId: string) =>
+    request<{ suggestions: Array<{ projectId: string; name: string; bridgeCount: number; reason?: string }> }>(
+      `/projects/${projectId}/graph/constellation/suggestions`
+    ),
+  generateAutoResearchOutline: (payload: { projectId: string; topic: string; preset?: "quick" | "medium" | "full"; smartMode?: boolean }) =>
+    request<{ outline: AutoResearchOutlinePayload; coverage: Record<string, number>; coverageDetails?: Record<string, AutoResearchCoverageDetailPayload> }>(
+      `/projects/${payload.projectId}/auto-research/outline`,
+      { method: "POST", ...jsonBody(payload) }
+    ),
+  startAutoResearchRun: (payload: {
     projectId: string;
-    kind: SourceKind;
-    title?: string;
-    uri?: string;
-    content?: string;
-    metadata?: Record<string, unknown>;
-  }) => request<{ source: Source; document: DocumentRecord }>("/sources/ingest", body(payload)),
-  updateSource: (sourceId: string, payload: { title?: string; uri?: string | null; trustLabel?: Source["trustLabel"]; summary?: string | null; metadata?: Record<string, unknown> }) =>
-    request<{ source: Source }>(`/sources/${sourceId}`, patch(payload)),
-  deleteSource: (sourceId: string) => request<{ sourceId: string; projectId: string; deleted: true }>(`/sources/${sourceId}`, { method: "DELETE" }),
-  getDocument: (documentId: string) => request<DocumentPayload>(`/documents/${documentId}`),
-  createSelection: (payload: {
+    topic: string;
+    preset?: "quick" | "medium" | "full";
+    smartMode?: boolean;
+    autonomyLevel?: "assistive" | "guided" | "autonomous" | "full";
+    includeNodeIds?: string[];
+    excludeNodeIds?: string[];
+    customNodes?: string[];
+    nodeOrder?: string[];
+    nodeNotes?: Record<string, string>;
+    advanced?: {
+      depth?: number;
+      breadth?: number;
+      includeMedia?: boolean;
+      mediaTypes?: Array<"images" | "videos" | "audio" | "documents" | "infographics">;
+      sourceMode?: "mixed" | "internal_only" | "external_only";
+      specificSites?: string[];
+      informativeStyle?: "informative" | "explanatory" | "analytical";
+      coverageThreshold?: number;
+    };
+  }) =>
+    request<{ run: AgentRunBundle; outline: AutoResearchOutlinePayload; selectionSummary: { selectedCount: number; excludedCount: number; customCount: number } }>(
+      `/projects/${payload.projectId}/auto-research/runs`,
+      { method: "POST", ...jsonBody(payload) }
+    ),
+  autoResearchOutlineStreamUrl: (payload: { projectId: string; topic: string; preset?: string; smartMode?: boolean }) => {
+    const params = new URLSearchParams({
+      topic: payload.topic,
+      preset: payload.preset || "medium",
+      smartMode: String(payload.smartMode !== false)
+    });
+    return `${API_BASE}/projects/${encodeURIComponent(payload.projectId)}/auto-research/outline/stream?${params.toString()}`;
+  },
+  agentRunStreamUrl: (runId: string) => `${API_BASE}/agents/runs/${encodeURIComponent(runId)}/stream`,
+  openEventStream: (
+    url: string,
+    handlers: Record<string, (data: unknown) => void>,
+    onError?: () => void
+  ) => {
+    const source = new EventSource(url);
+    for (const [eventName, handler] of Object.entries(handlers)) {
+      source.addEventListener(eventName, (event) => {
+        try {
+          handler(JSON.parse((event as MessageEvent).data));
+        } catch {
+          // ignore malformed payloads
+        }
+      });
+    }
+    source.onerror = () => {
+      onError?.();
+      source.close();
+    };
+    return () => source.close();
+  },
+  syncProjectGraph: (projectId: string) => request<{ nodeCount: number; edgeCount: number }>(`/projects/${projectId}/graph/sync`, { method: "POST" }),
+  listGraphViewModes: () => request<{ viewModes: Array<{ id: string; label: string; description: string }> }>("/graph/view-modes"),
+  createGraphEdge: (payload: { projectId: string; sourceNodeId: string; targetNodeId: string; kind: string; weight?: number }) =>
+    request<{ edge: GraphEdge }>(`/projects/${payload.projectId}/graph/edges`, { method: "POST", ...jsonBody(payload) }),
+  deleteGraphEdge: (projectId: string, edgeId: string) =>
+    request<{ deleted: boolean }>(`/projects/${projectId}/graph/edges/${edgeId}`, { method: "DELETE" }),
+  updateGraphNode: (projectId: string, nodeId: string, patch: { label?: string; confidence?: number }) =>
+    request<{ node: GraphNode }>(`/projects/${projectId}/graph/nodes/${nodeId}`, { method: "PATCH", ...jsonBody(patch) }),
+  deleteGraphNode: (projectId: string, nodeId: string) =>
+    request<{ deleted: boolean }>(`/projects/${projectId}/graph/nodes/${nodeId}`, { method: "DELETE" }),
+
+  // Selections
+  createSelection: (payload: any) =>
+    request<SelectionRecord>(`/projects/${payload.projectId}/selections`, { method: "POST", ...jsonBody(payload) }),
+
+  // Artifacts
+  listArtifacts: (projectId: string) => request<{ artifacts: Artifact[] }>(`/projects/${projectId}/artifacts`),
+  getArtifact: (projectId: string, id: string) => request<Artifact>(`/projects/${projectId}/artifacts/${id}`),
+  generateArtifact: (payload: any) =>
+    request<{ artifact: Artifact }>(`/projects/${payload.projectId}/artifacts`, { method: "POST", ...jsonBody(payload) }),
+  regenerateArtifact: (projectId: string, artifactId: string) =>
+    request<{ artifact: Artifact }>(`/projects/${projectId}/artifacts/${artifactId}/regenerate`, { method: "POST" }),
+  promoteArtifactVersion: (projectId: string, artifactId: string, versionId: string) =>
+    request<{ artifact: Artifact; version: ArtifactVersion }>(`/projects/${projectId}/artifacts/${artifactId}/versions/${versionId}/promote`, { method: "POST" }),
+  listArtifactTemplates: () => request<{ templates: Array<{ id: string; version: string; type: ArtifactType; label: string; description: string; defaultInstructions: string }> }>("/artifact-templates"),
+  getArtifactVersions: (artifactId: string) => request<{ versions: ArtifactVersion[] }>(`/artifacts/${artifactId}/versions`),
+
+  // Notes
+  listNotes: (projectId: string) => request<{ notes: NoteRecord[] }>(`/projects/${projectId}/notes`),
+  createNote: (payload: any) =>
+    request<{ note: NoteRecord }>(`/projects/${payload.projectId}/notes`, { method: "POST", ...jsonBody(payload) }),
+
+  // Markups
+  createMarkup: (payload: any) =>
+    request<MarkupRecord>(`/projects/${payload.projectId}/markups`, { method: "POST", ...jsonBody(payload) }),
+
+  // Agents
+  listAgentRuns: (projectId: string) => request<{ runs: { run: AgentRun; steps: AgentStep[] }[] }>(`/projects/${projectId}/agents/runs`),
+  createAgentRun: (payload: any) =>
+    request<{ run: AgentRun }>(`/projects/${payload.projectId}/agents/runs`, { method: "POST", ...jsonBody(payload) }),
+  updateAgentRun: (runId: string, status: string) =>
+    request<{ run: AgentRun }>(`/agents/runs/${runId}`, { method: "PATCH", ...jsonBody({ status }) }),
+  approveAgentStep: (stepId: string) =>
+    request<{ success: boolean }>(`/agents/steps/${stepId}/approve`, { method: "POST" }),
+
+  // Claims
+  updateClaim: (claimId: string, supportStatus: string) =>
+    request<{ claim: ClaimRecord }>(`/claims/${claimId}`, { method: "PATCH", ...jsonBody({ supportStatus }) }),
+
+  createClaimFromSelection: (selectionId: string, payload?: { claimText?: string; supportStatus?: string }) =>
+    request<{ claim: ClaimRecord; citation: CitationRecord }>(`/selections/${selectionId}/claim`, { method: "POST", ...jsonBody(payload ?? {}) }),
+
+  // Plugins
+  listPlugins: () => request<{ plugins: PluginInstallRecord[] }>("/plugins"),
+  installPlugin: (payload: any) =>
+    request<{ plugin: unknown }>("/plugins/install", jsonBody(payload)),
+
+  // Provider Status
+  providerStatus: () => request<ProviderStatus>("/providers/status"),
+
+  // Visual Specs
+  getVisualSpecDefinitions: () => request<VisualSpecDefinitionsPayload>("/visual-specs/definitions"),
+  getSourceCoverageVisualSpec: (projectId: string) => request<SourceCoverageVisualSpecPayload>(`/projects/${projectId}/visual-specs/source-coverage`),
+  getConceptMapVisualSpec: (projectId: string) => request<SourceCoverageVisualSpecPayload>(`/projects/${projectId}/visual-specs/concept-map`),
+  getClaimEvidenceMatrixVisualSpec: (projectId: string) => request<SourceCoverageVisualSpecPayload>(`/projects/${projectId}/visual-specs/claim-evidence-matrix`),
+  getLearningPathVisualSpec: (projectId: string) => request<SourceCoverageVisualSpecPayload>(`/projects/${projectId}/visual-specs/learning-path`),
+  getSourceComparisonVisualSpec: (projectId: string) => request<SourceCoverageVisualSpecPayload>(`/projects/${projectId}/visual-specs/source-comparison`),
+  getSourceTimelineVisualSpec: (projectId: string) => request<SourceCoverageVisualSpecPayload>(`/projects/${projectId}/visual-specs/source-timeline`),
+  getSerendipityGraphVisualSpec: (projectId: string, reportId?: string) =>
+    request<SerendipityGraphVisualSpecPayload>(`/projects/${projectId}/visual-specs/serendipity-graph${reportId ? `?reportId=${encodeURIComponent(reportId)}` : ""}`),
+
+  // Retrieval
+  getRetrievalConfig: (projectId: string) => request<{ config: RetrievalConfig }>(`/projects/${projectId}/retrieval-config`),
+  updateRetrievalConfig: (projectId: string, config: Partial<RetrievalConfig>) => request<{ config: RetrievalConfig }>(`/projects/${projectId}/retrieval-config`, { method: "PATCH", ...jsonBody(config) }),
+  listRetrievalAudits: (projectId: string) => request<{ audits: RetrievalAuditRecord[] }>(`/projects/${projectId}/retrieval-audits`),
+  listEmbeddingProviders: () => request<{ providers: Array<{ id: string; name: string; dimensions: number; active: boolean }> }>("/embeddings/providers"),
+  setEmbeddingProvider: (providerId: string) => request<{ active: string }>(`/embeddings/providers/${providerId}/activate`, { method: "POST" }),
+
+  // Integrations
+  omnidlHandoff: (payload: { projectId: string; url: string; title?: string }) =>
+    request<{ success: boolean; message: string; contentPreview?: string }>("/integrations/omnidl/handoff", { method: "POST", ...jsonBody(payload) }),
+  omnidlIngest: (payload: { projectId: string; url: string; title?: string }) =>
+    request<{ success: boolean; message: string; documentId?: string }>("/integrations/omnidl/ingest", { method: "POST", ...jsonBody(payload) }),
+
+  listInsightHistory: (projectId: string) => request<{ history: Array<{ id: string; prompt: string; mode: string; frameworks?: string[]; groundingScore: number; createdAt: string }> }>(`/projects/${projectId}/insights/history`),
+  getInsightReport: (insightId: string) => request<{ report: InsightReportPayload }>(`/insights/${insightId}`),
+  exportInsightArtifact: (insightId: string) => request<{ artifact: Artifact; version: ArtifactVersion }>(`/insights/${insightId}/export-artifact`, { method: "POST" }),
+  materializeInsightGraph: (insightId: string) =>
+    request<{ insightId: string; projectId: string; materialized: { nodes: number; edges: number } }>(`/insights/${insightId}/materialize-graph`, { method: "POST" }),
+  listObscureAcademicTiers: () => request<{ tiers: Array<{ id: string; label: string; description: string; sourceIds: string[] }> }>("/academic/obscure-tiers"),
+  discoverObscureAcademic: (payload: {
     projectId: string;
-    documentId: string;
-    passageId?: string;
-    selectedText: string;
-    contextBefore?: string;
-    contextAfter?: string;
-    charStart?: number | null;
-    charEnd?: number | null;
-    pageNumber?: number | null;
-    anchorJson?: Record<string, unknown>;
-  }) => request<{ selection: SelectionRecord }>("/selections", body(payload)),
-  createNote: (selectionId: string, title?: string) => request<{ note: NoteRecord }>(`/selections/${selectionId}/note`, body({ title })),
-  explainSelection: (payload: { projectId: string; selectionId?: string; text?: string; depthMode: DepthMode; goal?: string }) =>
-    request<{ id: string; content: string; related: SearchResult[] }>("/intelligence/explain", body(payload)),
-  chatSources: (payload: { projectId: string; question: string; sourceIds?: string[] }) =>
-    request<{ answer: string; related: SearchResult[] }>("/intelligence/chat", body(payload)),
-  hybridSearch: (payload: { projectId: string; query: string; limit?: number }) =>
-    request<{ results: SearchResult[] }>("/search/hybrid", body(payload)),
-  graph: (projectId: string, refId?: string) =>
-    request<{ nodes: GraphNode[]; edges: GraphEdge[] }>(`/graph/${projectId}${refId ? `?refId=${encodeURIComponent(refId)}` : ""}`),
-  generateArtifact: (payload: { projectId: string; type: ArtifactType; selectionId?: string; sourceIds?: string[]; title?: string; instructions?: string }) =>
-    request<{ artifact: Artifact }>("/artifacts", body(payload)),
-  getArtifactVersions: (artifactId: string) =>
-    request<{ versions: ArtifactVersion[] }>(`/artifacts/${artifactId}/versions`),
-  createAudioOverview: (payload: { projectId: string; sourceIds?: string[]; title?: string; tone?: string; minutes?: number; generateAudio?: boolean }) =>
-    request<{ overview: unknown; artifact: Artifact; audioUrl: string | null; provider: Record<string, unknown> }>("/audio/overview", body(payload)),
-  createMarkup: (payload: {
+    query: string;
+    tier?: string;
+    limit?: number;
+    egress?: { approved: boolean; redaction: "none" | "mask_sensitive" };
+  }) =>
+    request<ObscureAcademicDiscoveryPayload>("/academic/obscure-discovery", { method: "POST", ...jsonBody(payload) }),
+  listSynthesisFrameworks: () => request<{ frameworks: Array<{ id: string; name: string; category: string; description: string; outputSections: string[] }> }>("/synthesis/frameworks"),
+  runInsightSynthesis: (payload: {
     projectId: string;
-    targetKind: string;
-    targetId?: string | null;
-    markupType: "note" | "highlight" | "markup";
-    selectedText?: string | null;
-    body?: string;
-    color?: string;
-    anchorJson?: Record<string, unknown>;
-  }) => request<{ markup: MarkupRecord }>("/markups", body(payload)),
-  createTask: (payload: { projectId: string; title: string; sourceRefJson?: Record<string, unknown> }) =>
-    request<{ task: TaskRecord }>("/tasks", body(payload)),
-  updateTask: (taskId: string, status: TaskRecord["status"]) =>
-    request<{ task: TaskRecord }>(`/tasks/${taskId}`, { method: "PATCH", body: JSON.stringify({ status }) }),
-  updateClaim: (claimId: string, supportStatus: SupportStatus) =>
-    request<{ claim: ClaimRecord }>(`/claims/${claimId}`, { method: "PATCH", body: JSON.stringify({ supportStatus }) }),
-  createAgentRun: (payload: { projectId: string; goal: string; autonomyLevel: AutonomyLevel; budgetJson?: Record<string, unknown> }) =>
-    request<AgentRunBundle>("/agents/runs", body(payload)),
-  updateAgentRun: (runId: string, status: "running" | "paused" | "stopped") =>
-    request<AgentRunBundle>(`/agents/runs/${runId}`, { method: "PATCH", body: JSON.stringify({ status }) }),
-  installPlugin: (payload: { name: string; version: string; permissions: string[]; capabilities: string[] }) =>
-    request<{ plugin: unknown }>("/plugins/install", body(payload))
+    prompt: string;
+    mode?: "standard" | "serendipity" | "breakthrough";
+    frameworkIds?: string[];
+    sourceIds?: string[];
+    crossProjectIds?: string[];
+    maxPassages?: number;
+    egress?: { approved: boolean; redaction: "none" | "mask_sensitive" };
+  }) => request<{ report: InsightReportPayload }>(`/projects/${payload.projectId}/insights`, { method: "POST", ...jsonBody(payload) }),
+
+  getPublicConfig: () => request<{
+    apiBaseUrl: string;
+    aisPrefix: string;
+    version: string;
+    omnidlUrl: string;
+    extensionEndpoints: Record<string, string>;
+  }>("/config/public"),
+  getGraphLayout: (projectId: string) => request<{ layout: Record<string, { x: number; y: number }> }>(`/projects/${projectId}/graph/layout`),
+  saveGraphLayout: (projectId: string, layout: Record<string, { x: number; y: number }>) =>
+    request<{ layout: Record<string, { x: number; y: number }> }>(`/projects/${projectId}/graph/layout`, { method: "PATCH", ...jsonBody({ layout }) }),
+  listBackgroundJobs: (projectId: string) => request<{ jobs: Array<{ id: string; kind: string; status: string; createdAt: string }> }>(`/projects/${projectId}/jobs`),
+  getBackgroundJob: (jobId: string) => request<{ job: { id: string; kind: string; status: string; error?: string | null } }>(`/jobs/${jobId}`),
+
+  // Obsidian
+  exportObsidianVault: (projectId: string) => request<{ success: boolean; path: string; files: any[]; manifest: any }>(`/projects/${projectId}/export/obsidian`),
+
+  // Audio Overviews
+  createAudioOverview: (payload: any) => request<{ audioUrl: string | null; script: string }>(`/projects/${payload.projectId}/audio-overviews`, { method: "POST", ...jsonBody(payload) }),
+
+  // Selection Actions
+  createNoteFromSelection: (selectionId: string) =>
+    request<{ note: NoteRecord }>(`/selections/${selectionId}/note`, { method: "POST" })
+};
+
+export type {
+  AgentRun,
+  AgentStep,
+  AgentRunBundle,
+  Artifact,
+  ArtifactType,
+  ArtifactVersion,
+  AutonomyLevel,
+  CitationRecord,
+  ClaimRecord,
+  DepthMode,
+  DocumentRecord,
+  GraphEdge,
+  GraphNode,
+  MarkupRecord,
+  NoteRecord,
+  Passage,
+  Project,
+  ProjectBundle,
+  ProjectSnapshot,
+  SearchResult,
+  SelectionRecord,
+  Source,
+  SourceKind,
+  TaskRecord,
+  ProviderCapabilitySetting,
+  TrustLabel,
+  SupportStatus,
+  LocateMode,
+  LocateIntent,
+  LocateResult,
+  LocateResponse,
+  LocateSourceType,
+  LocatorProviderClass,
+  LocatorQueryPlan,
+  LocatorQueryVariant,
+  LocatorProviderMetadata,
+  LocatorWatchlist,
+  LocatorWatchlistEvent,
+  LocatorWatchlistRunSummary,
+  ProviderTestResult,
+  SourceCoverageVisualSpecPayload,
+  ConceptMapVisualSpecPayload,
+  ClaimEvidenceMatrixVisualSpecPayload,
+  LearningPathVisualSpecPayload,
+  SourceComparisonVisualSpecPayload,
+  SourceTimelineVisualSpecPayload,
+  VisualSpecDefinition,
+  DiscoveryResult,
+  DiscoveryDiagnostics,
+  DocumentPayload,
+  ProviderStatus,
+  QualitySourceCatalogPayload,
+  RawAgentStep,
+  VisualSpecDefinitionsPayload,
+  DiscoveryProviderStatus,
+  ObsidianNoteInput,
+  SourceAuditPayload,
+  PluginInstallRecord
 };

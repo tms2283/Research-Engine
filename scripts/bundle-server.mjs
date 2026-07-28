@@ -9,7 +9,7 @@ async function build() {
       bundle: true,
       platform: "node",
       target: "node20",
-      format: "cjs", // pkg prefers CJS
+      format: "cjs", // Runnable by Node and compatible with CommonJS-only server dependencies.
       outfile: "dist/server.cjs",
       external: [
         ...builtinModules,

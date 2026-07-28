@@ -5,6 +5,21 @@ export const PORT = Number(process.env.PORT || 8787);
 export const DATA_DIR = path.resolve(process.cwd(), process.env.RCC_DATA_DIR || ".rcc-data");
 export const FILES_DIR = path.join(DATA_DIR, "files");
 export const RAW_INPUT_RETENTION_DAYS = Math.max(1, Number(process.env.RAW_INPUT_RETENTION_DAYS || 30));
+export const API_ALLOWED_ORIGINS = new Set([
+  `http://127.0.0.1:${PORT}`,
+  `http://localhost:${PORT}`,
+  `http://[::1]:${PORT}`,
+  "http://127.0.0.1:5177",
+  "http://localhost:5177",
+  "http://[::1]:5177",
+  ...splitCsv(process.env.RCC_ALLOWED_ORIGINS)
+]);
+export const API_ALLOWED_HOSTS = new Set([
+  "127.0.0.1",
+  "localhost",
+  "::1",
+  ...splitCsv(process.env.RCC_ALLOWED_HOSTS).map((host) => host.toLowerCase())
+]);
 
 export function ensureDataDirs() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -89,4 +104,11 @@ function splitArgs(value: string): string[] {
     .match(/(?:[^\s"']+|['"][^'"]*['"])+/g)
     ?.map((item) => item.trim().replace(/^['"]|['"]$/g, ""))
     .filter(Boolean) || [];
+}
+
+function splitCsv(value: string | undefined): string[] {
+  return (value || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
 }

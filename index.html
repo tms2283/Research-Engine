@@ -3,7 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Research Command Center 2.0</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Research Workbench 2.0</title>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem("rcc_theme");
+          var dark = pref === "dark" || (pref !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.dataset.theme = dark ? "dark" : "light";
+          document.documentElement.style.colorScheme = dark ? "dark" : "light";
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
