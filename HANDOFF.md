@@ -2,13 +2,40 @@
 
 
 
-**Last updated:** 2026-07-18  
+**Last updated:** 2026-07-28  
 
 **Workspace:** `L:\AIS\schmoco-research-engine\v2`  
 
 **Scope:** Track A only — see `docs/TRACK_A_BOUNDARY.md`  
 
 **Integration hooks:** `docs/ECOSYSTEM_REFERENCE.md`
+
+## 2026-07-28 — Ultimate-app workover kickoff: Tier A1 CognitionProvider shipped
+
+Context docs: `docs/superpowers/plans/2026-07-28-ultimate-research-app-workover.md` (APEX plan) and `docs/superpowers/specs/2026-07-28-concierge-surface-design.md` (Concierge spec; three open decisions now locked in the spec's "Decisions" section).
+
+### Shipped: Tier A1 — model-agnostic cognition seam
+
+- **New** `src/server/hub/cognition.ts`: `CognitionRegistry` + `CognitionProvider` interface (mirrors `EmbeddingRegistry`). Providers: `gemini` (cloud, egress-gated), `local` (OpenAI-compatible endpoint — LM Studio/Ollama today, CECA/OWM/Hybrid adapters later), `none` (deterministic-only).
+- `providers.callGemini` now delegates to the registry — all six generation call sites (retrieval, insightEngine, artifacts, agents, audio, autoResearchSynthesis) are provider-agnostic with zero caller changes. Signature and null-fallback semantics preserved.
+- Selection via `RCC_COGNITION_PROVIDER` (+ `RCC_LOCAL_LLM_URL` / `RCC_LOCAL_LLM_MODEL` / `RCC_LOCAL_LLM_API_KEY`); documented in `.env.example`.
+- Laws preserved: egress providers fail closed without `ProviderCallAuthorization`; local providers need no authorization (no egress); per-provider degraded-state tracking surfaced in `GET /providers/status` under `cognition`.
+- Tests: `src/server/hub/cognition.test.ts` (8 cases: fail-closed, degradation, recovery, empty-text fallback).
+
+### Verified evidence (2026-07-28)
+
+| Check | Result |
+|---|---|
+| `npm run lint` | PASS |
+| `npm test` | **256/256 PASS** (61 files) |
+
+### Next (per APEX plan Tier A)
+
+- A2: Concierge surface implementation per locked spec (surface-only first; `Cmd-K` palette deferred to Tier B).
+- A3: Acquisition Broker contract for Scholar↔OmniDL.
+- Pending user action: `git push` to `github.com/tms2283/Research-Engine.git` still requires manual credential auth in the user's own terminal.
+
+---
 
 ## 2026-07-18 — Eval remediation + residual close-out
 

@@ -3,6 +3,7 @@ import { EngineCapabilityRegistry, ProviderCapabilitySetting } from "../../share
 import { getDb, nowIso, parseJson, json } from "../db/index";
 import { id, rowProviderSetting, clampText } from "./common";
 import { providerTestSchema } from "../../shared/contracts";
+import { callCognition, listCognitionProviders } from "./cognition";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { FILES_DIR } from "../config";
@@ -85,8 +86,13 @@ async function responseErrorSnippet(res: any) {
 }
 
 export function providerStatus() {
+  const cognitionProviders = listCognitionProviders();
   return {
     providerStatusVersion: 1,
+    cognition: {
+      activeProviderId: cognitionProviders.find((p) => p.active)?.id ?? "gemini",
+      providers: cognitionProviders
+    },
     gemini: {
       configured: Boolean(providerEnv.geminiApiKey),
       capabilities: ["selection_explain", "source_chat", "artifact_generation", "audio_script"]
@@ -164,46 +170,19 @@ export interface ProviderCallAuthorization {
   allowed: true;
 }
 
+/**
+ * Model-agnostic completion entry point. The name is historical — every
+ * generation call site routes through the CognitionRegistry, so the actual
+ * model (Gemini, local LLM, deterministic-only) is selected by
+ * RCC_COGNITION_PROVIDER without touching callers. See hub/cognition.ts.
+ */
 export async function callGemini(
   prompt: string,
   options?: { temperature?: number; maxOutputTokens?: number },
   authorization?: ProviderCallAuthorization
-) {
-  if (!authorization?.allowed) return null;
-  const keys = geminiApiKeys();
-  if (!keys.length) return null;
-  const promptAttempts = [prompt, clampText(prompt, 14000)];
-  for (const key of keys) {
-    for (let attempt = 0; attempt < promptAttempts.length; attempt += 1) {
-      const promptText = promptAttempts[attempt] ?? prompt;
-      try {
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: promptText }] }],
-            generationConfig: {
-              temperature: options?.temperature ?? 0.3,
-              maxOutputTokens: attempt === 0 ? (options?.maxOutputTokens ?? 1200) : Math.max(280, Math.floor((options?.maxOutputTokens ?? 1200) * 0.7))
-            }
-          }),
-          signal: AbortSignal.timeout(30000)
-        });
-        const data = await response.json() as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-          error?: { message?: string; status?: string };
-        };
-        const output = data.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("\n").trim();
-        if (response.ok && output) return output;
-        const message = (data.error?.message || "").toLowerCase();
-        const quotaBlocked = response.status === 429 || response.status === 403 || message.includes("quota") || message.includes("rate");
-        if (quotaBlocked) break;
-      } catch {
-        break;
-      }
-    }
-  }
-  return null;
+): Promise<string | null> {
+  const result = await callCognition(prompt, options, authorization);
+  return result?.text ?? null;
 }
 
 export async function maybeGenerateElevenLabsDialogue(

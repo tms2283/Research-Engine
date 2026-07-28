@@ -732,8 +732,22 @@ export interface DiscoveryDiagnostics {
   selectedProviderCount: number;
 }
 
+export interface CognitionProviderStatus {
+  id: string;
+  name: string;
+  egress: boolean;
+  configured: boolean;
+  active: boolean;
+  status: "unknown" | "operational" | "degraded";
+  consecutiveFailures: number;
+  lastError?: string;
+  lastFailureAt?: string;
+  lastSuccessAt?: string;
+}
+
 export interface ProviderStatus {
   providerStatusVersion: number;
+  cognition?: { activeProviderId: string; providers: CognitionProviderStatus[] };
   gemini: { configured: boolean; capabilities: string[] };
   elevenLabs: { configured: boolean; capabilities: string[]; model: string; voicesConfigured: boolean };
   tavily: { configured: boolean; capabilities: string[] };

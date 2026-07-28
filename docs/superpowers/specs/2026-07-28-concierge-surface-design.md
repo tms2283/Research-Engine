@@ -131,9 +131,9 @@ ConciergeTurn = { id; intent; answerMarkdown; grounding; provider;
 - Coverage report is asserted in a fixture run (coverage-honesty law).
 - OmniDL tier only appears once the Acquisition Broker (A3) exists; until then the `omnidl` tier renders as "not attempted — capture broker pending", which is itself honest.
 
-## Open decisions for you
+## Decisions (locked 2026-07-28, "Go ahead")
 
-1. Should Concierge **replace** Notebook as the default landing surface, or sit alongside it as the new default while Notebook stays one tap away? (Spec assumes the latter — less disruptive.)
-2. `Cmd-K` global palette now, or defer to Tier B and ship the surface-only version first? (Recommend defer — surface first, palette second.)
-3. For COMPARE, default synthesis framework: dialectical, or let the user pick per-turn? (Recommend dialectical default with a per-turn override.)
+1. **Landing surface:** Concierge sits alongside Notebook as the new default surface; Notebook stays one tap away. Rationale: least disruptive, preserves existing muscle memory, and lets Concierge earn the default slot on merit.
+2. **Global palette:** Deferred to Tier B. Ship the surface-only version first; `Cmd-K` invocation layers on once the intent pipeline is proven on one surface.
+3. **COMPARE framework:** Dialectical synthesis is the default, with a per-turn override chip in the composer. Rationale: a strong default beats a mandatory choice; the override keeps power users unblocked.
 
