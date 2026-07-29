@@ -10,7 +10,32 @@
 
 **Integration hooks:** `docs/ECOSYSTEM_REFERENCE.md`
 
-## 2026-07-29 — Lower-tier handoff completed
+## 2026-07-29 — Follow-through batch (A4 + B2 glue + polish)
+
+After lower-tier handoff: checkpointed Concierge/Broker/metrics (`d0ee98c`), then shipped:
+
+- **A4 Coverage honesty** section on Auto Research GOAT reports (local/academic/web/omnidl tiers; no false completeness)
+- **B2 Gap → research**: Graph “Research this gap” prefills Auto Research topic and navigates
+- **FTS stop-word / OR matching** so “Tell me about X” retrieves passages about X
+- **Settings**: Cognition providers + OmniDL Acquisition Broker probe
+- **Search**: OmniDL ingest routes through Acquisition Broker (`api.acquire`)
+
+### Verified evidence
+
+| Check | Result |
+|---|---|
+| `npm run lint` | PASS |
+| `npm test` | **277/277 PASS** |
+| `npm run check:bundle` | PASS (prior budgets) |
+
+### Still out of scope / needs user
+
+- Manual Concierge browser E2E
+- `git push` (credential auth in user terminal)
+- Tier B3–B5 (extraction tables, Understanding Meter, pedagogy ladder)
+- CECA/OWM adapters (wait for HTTP endpoint)
+
+---
 
 Finished `docs/superpowers/plans/2026-07-29-lower-tier-handoff.md`:
 

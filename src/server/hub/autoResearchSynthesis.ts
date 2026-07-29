@@ -149,6 +149,15 @@ export async function buildGoatAutoResearchReport(params: {
     `- **Gap-fill searches:** ${enrichedResults.filter((r) => r.action === "gap_fill").length}`,
     `- **Evidence gaps:** ${gaps.length}`,
     "",
+    "## Coverage Honesty",
+    ...buildCoverageHonestySection({
+      localHits: sourceIds.size,
+      linkedBranches: linked.length,
+      skippedBranches: skipped.length,
+      gapBranches: gaps.length,
+      gapFillBranches: enrichedResults.filter((r) => r.action === "gap_fill").length
+    }),
+    "",
     "## Outline",
     ...outline.map((node, index) => `${index + 1}. **${node.label}** _(${node.category})_${node.note ? ` — ${node.note}` : ""}`),
     "",
@@ -171,4 +180,25 @@ export async function buildGoatAutoResearchReport(params: {
     provider: executiveSummary ? "gemini+local" : "local-deterministic",
     sourceCount: sourceIds.size
   };
+}
+
+/** Tier A4 — honest search-process provenance for Auto Research reports. */
+export function buildCoverageHonestySection(input: {
+  localHits: number;
+  linkedBranches: number;
+  skippedBranches: number;
+  gapBranches: number;
+  gapFillBranches: number;
+}): string[] {
+  const localSearched = input.localHits > 0 || input.skippedBranches > 0 || input.linkedBranches > 0 || input.gapFillBranches > 0;
+  return [
+    "| Tier | Status | Detail |",
+    "|---|---|---|",
+    `| local | ${localSearched ? "searched" : "not attempted"} | ${input.localHits} source(s) referenced · ${input.skippedBranches} skip · ${input.linkedBranches} linked · ${input.gapFillBranches} gap-fill |`,
+    "| academic | not attempted | Run locator / Auto Research with academic providers enabled to search this tier |",
+    "| web | not attempted | Web discovery runs only when locator providers are configured and egress allows |",
+    "| omnidl | not attempted | Hard-target capture via Acquisition Broker is opt-in from Search / Concierge |",
+    "",
+    `_Honesty note: ${input.gapBranches} branch(es) still lack evidence. This report does not claim complete internet coverage._`
+  ];
 }

@@ -298,8 +298,14 @@ export default function SearchSurface({
     }
     setBusy(true);
     try {
-      const res = await api.omnidlIngest({ projectId, url, title: result.title });
-      if (!res.success) {
+      const res = await api.acquire({
+        projectId,
+        url,
+        titleHint: result.title,
+        reason: "locator_recommended",
+        ingestOnSuccess: true
+      });
+      if (res.status !== "ingested") {
         onError?.(res.message);
         return;
       }

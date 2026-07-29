@@ -255,6 +255,7 @@ export function SurfaceContainer(props: SurfaceContainerProps) {
           onDeleteNode={onGraphDeleteNode}
           onNotice={setMessage}
           onOpenInReader={openGraphNodeInReader}
+          onNavigate={(surface) => onSetSurface(surface)}
         />
       )}
 

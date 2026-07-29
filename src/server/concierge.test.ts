@@ -102,7 +102,7 @@ describe("orchestrateConcierge", () => {
 
   it("answers explain with grounded evidence, coverage, and descend chips", async () => {
     seedPassages([
-      "Tell me about tardigrades: they survive desiccation via cryptobiosis.",
+      "Tardigrades survive desiccation via cryptobiosis.",
       "In cryptobiosis, tardigrade metabolism nearly stops until water returns.",
       "Tardigrades also tolerate extreme radiation better than most animals."
     ]);
@@ -124,7 +124,7 @@ describe("orchestrateConcierge", () => {
 
   it("offers escalation when explain coverage is thin", async () => {
     seedPassages([
-      "Tell me about tardigrades: they survive desiccation via cryptobiosis."
+      "Tardigrades survive desiccation via cryptobiosis."
     ]);
     const turn = await orchestrateConcierge({
       projectId: handle.projectId,

@@ -25,6 +25,21 @@ import {
   resolveEgressControl
 } from "./egress";
 
+/** Drop question filler so "Tell me about X" can match passages about X. */
+const LEXICAL_STOP_WORDS = new Set([
+  "a", "an", "the", "and", "or", "but", "if", "then", "else", "when", "where", "what",
+  "which", "who", "whom", "whose", "why", "how", "is", "are", "was", "were", "be", "been",
+  "being", "have", "has", "had", "do", "does", "did", "will", "would", "could", "should",
+  "may", "might", "must", "shall", "can", "need", "dare", "ought", "used", "to", "of",
+  "in", "on", "at", "by", "for", "with", "about", "against", "between", "into", "through",
+  "during", "before", "after", "above", "below", "from", "up", "down", "out", "off", "over",
+  "under", "again", "further", "once", "here", "there", "all", "each", "few", "more",
+  "most", "other", "some", "such", "no", "nor", "not", "only", "own", "same", "so",
+  "than", "too", "very", "just", "also", "me", "my", "myself", "we", "our", "ours", "you",
+  "your", "yours", "he", "him", "his", "she", "her", "hers", "it", "its", "they", "them",
+  "their", "this", "that", "these", "those", "am", "i", "tell", "show", "please", "explain"
+]);
+
 function mergeSearchResults(lexical: SearchResult[], vector: SearchResult[], config: RetrievalConfig, limit: number): SearchResult[] {
   const combined = new Map<string, SearchResult>();
   const lexicalWeight = config.lexicalWeight ?? 0.4;
@@ -88,7 +103,15 @@ async function lexicalSearch(
     });
   }
 
-  const ftsQuery = query.split(/\s+/).filter((t) => t.length > 0).map((t) => `"${t.replace(/"/g, "")}"`).join(" ");
+  const ftsTokens = query
+    .split(/\s+/)
+    .map((t) => t.replace(/[^\w'-]/gi, "").toLowerCase())
+    .filter((t) => t.length > 1 && !LEXICAL_STOP_WORDS.has(t));
+  const matchTokens = ftsTokens.length > 0 ? ftsTokens : query.split(/\s+/).filter((t) => t.length > 0);
+  const ftsQuery = matchTokens.map((t) => `"${t.replace(/"/g, "")}"`).join(" OR ");
+  if (!ftsQuery.trim()) {
+    return [];
+  }
   const rows = db.prepare(`
     select 
       fts.passage_id,

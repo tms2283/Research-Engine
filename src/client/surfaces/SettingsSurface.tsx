@@ -36,6 +36,12 @@ export function SettingsSurface({
   const [settings, setSettings] = useState<ProviderCapabilitySetting[]>([]);
   const [retrievalConfig, setRetrievalConfig] = useState<any>(null);
   const [embeddingProviders, setEmbeddingProviders] = useState<Array<{ id: string; name: string; dimensions: number; active: boolean }>>([]);
+  const [acquisitionHealth, setAcquisitionHealth] = useState<{
+    reachable: boolean;
+    baseUrl: string;
+    latencyMs: number | null;
+    message: string;
+  } | null>(null);
   const [retrievalAudits, setRetrievalAudits] = useState<RetrievalAuditRecord[]>([]);
   const [backgroundJobs, setBackgroundJobs] = useState<Array<{ id: string; kind: string; status: string; createdAt: string }>>([]);
   const [publicConfig, setPublicConfig] = useState<{
@@ -122,7 +128,7 @@ export function SettingsSurface({
   async function loadProviders() {
     if (!project) return;
     try {
-      const [status, s, rConfig, embeddings, audits, jobs, config, watchlistRes] = await Promise.all([
+      const [status, s, rConfig, embeddings, audits, jobs, config, watchlistRes, acquisition] = await Promise.all([
         api.providerStatus(),
         api.listProviderSettings(project.id),
         api.getRetrievalConfig(project.id),
@@ -130,7 +136,8 @@ export function SettingsSurface({
         api.listRetrievalAudits(project.id),
         api.listBackgroundJobs(project.id),
         api.getPublicConfig(),
-        api.listWatchlists(project.id).catch(() => ({ watchlists: [] }))
+        api.listWatchlists(project.id).catch(() => ({ watchlists: [] })),
+        api.acquisitionHealth().catch(() => null)
       ]);
       setProviders(status);
       setSettings(s);
@@ -138,6 +145,7 @@ export function SettingsSurface({
       setEmbeddingProviders(embeddings.providers);
       setRetrievalAudits(audits.audits);
       setBackgroundJobs(jobs.jobs);
+      setAcquisitionHealth(acquisition);
       setPublicConfig({
         apiBaseUrl: config.apiBaseUrl,
         omnidlUrl: config.omnidlUrl,
@@ -489,9 +497,67 @@ export function SettingsSurface({
         </section>
 
         <section className="settings-section">
+          <h2>Cognition &amp; Acquisition</h2>
+          <p className="field-hint">
+            Text generation provider is selected via <code>RCC_COGNITION_PROVIDER</code> (gemini / local / none).
+            OmniDL capture uses the Acquisition Broker contract.
+          </p>
+          {providers?.cognition && (
+            <div className="provider-list">
+              {providers.cognition.providers.map((provider) => (
+                <div key={provider.id} className={`provider-card ${provider.active ? "active" : ""}`}>
+                  <div className="provider-header">
+                    <strong>{provider.name}</strong>
+                    <span className="status-tag">{provider.active ? "Active" : provider.status}</span>
+                  </div>
+                  <span className="field-hint">
+                    {provider.egress ? "Cloud egress" : "Local"} · {provider.configured ? "configured" : "not configured"}
+                    {provider.lastError ? ` · ${provider.lastError}` : ""}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="provider-card" style={{ marginTop: 8 }}>
+            <div className="provider-header">
+              <strong>OmniDL Acquisition Broker</strong>
+              {acquisitionHealth?.reachable ? (
+                <span className="status-tag ok"><CheckCircle size={12} /> Reachable</span>
+              ) : (
+                <span className="status-tag missing"><AlertTriangle size={12} /> Offline</span>
+              )}
+            </div>
+            <span className="field-hint">
+              {acquisitionHealth?.message || "Health not loaded"}
+              {acquisitionHealth?.baseUrl ? ` · ${acquisitionHealth.baseUrl}` : ""}
+            </span>
+            <div className="provider-actions">
+              <button
+                type="button"
+                onClick={() => void (async () => {
+                  try {
+                    const health = await api.acquisitionHealth();
+                    setAcquisitionHealth(health);
+                    onNotice(health.message);
+                  } catch (caught) {
+                    onError(caught instanceof Error ? caught.message : "Acquisition health check failed");
+                  }
+                })()}
+                disabled={busy !== ""}
+              >
+                Probe OmniDL
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className="settings-section">
           <h2>Intelligence Providers</h2>
           <div className="provider-list">
-            {providers && Object.entries(providers).map(([id, status]: [string, any]) => (
+            {providers && Object.entries(providers).map(([id, status]: [string, any]) => {
+              if (id === "providerStatusVersion" || id === "cognition") return null;
+              if (!status || typeof status !== "object" || !("configured" in status)) return null;
+              return (
               <div key={id} className="provider-card">
                 <div className="provider-header">
                   <strong>{id.toUpperCase()}</strong>
@@ -528,7 +594,7 @@ export function SettingsSurface({
                   ))}
                 </div>
               </div>
-            ))}
+            );})}
           </div>
         </section>
 

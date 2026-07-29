@@ -58,6 +58,13 @@ export function AutoResearchSurface({ project, runs, artifacts = [], onChanged, 
   }, [project?.autonomyLevel]);
 
   useEffect(() => {
+    const prefill = sessionStorage.getItem("autoResearchPrefillTopic");
+    if (!prefill) return;
+    sessionStorage.removeItem("autoResearchPrefillTopic");
+    setTopic(prefill);
+  }, [project?.id]);
+
+  useEffect(() => {
     if (!project?.id || !topic.trim()) return;
     try {
       const raw = localStorage.getItem(excludeStorageKey(project.id, topic));

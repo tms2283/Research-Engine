@@ -54,6 +54,7 @@ interface GraphSurfaceProps {
   onDeleteNode: (nodeId: string) => Promise<void>;
   onNotice?: (message: string) => void;
   onOpenInReader?: (node: GraphNode) => void;
+  onNavigate?: (surface: "auto-research" | "concierge" | "insights") => void;
 }
 
 export function GraphSurface(props: GraphSurfaceProps) {
@@ -76,7 +77,8 @@ export function GraphSurface(props: GraphSurfaceProps) {
     onDeleteEdge,
     onDeleteNode,
     onNotice,
-    onOpenInReader
+    onOpenInReader,
+    onNavigate
   } = props;
 
   const [linkMode, setLinkMode] = useState(false);
@@ -380,6 +382,21 @@ export function GraphSurface(props: GraphSurfaceProps) {
                           <span> ↔ </span>
                           <strong>{gap.labelB}</strong>
                           <small title={gap.rationale}>score {gap.bridgeScore.toFixed(3)}</small>
+                          {onNavigate && (
+                            <button
+                              type="button"
+                              className="secondary-button small"
+                              onClick={() => {
+                                const topic = `Bridge the gap between ${gap.labelA} and ${gap.labelB}`;
+                                sessionStorage.setItem("autoResearchPrefillTopic", topic);
+                                sessionStorage.setItem("insightPrefillPrompt", topic);
+                                onNavigate("auto-research");
+                                onNotice?.(`Queued Auto Research for gap: ${gap.labelA} ↔ ${gap.labelB}`);
+                              }}
+                            >
+                              Research this gap
+                            </button>
+                          )}
                         </li>
                       ))}
                     </ul>
