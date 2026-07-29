@@ -755,6 +755,53 @@ export interface ProviderStatus {
   localFallback: { configured: boolean; capabilities: string[] };
 }
 
+export type ConciergeIntent = "explain" | "research" | "compare" | "navigate";
+
+export interface ConciergeStep {
+  kind: "classify" | "retrieve" | "research" | "synthesize" | "navigate";
+  label: string;
+  status: "ok" | "failed" | "skipped";
+  detail?: string;
+}
+
+export interface CoverageTier {
+  name: "local" | "academic" | "web" | "omnidl";
+  searched: boolean;
+  hits: number;
+  note?: string;
+}
+
+export interface CoverageReport {
+  tiers: CoverageTier[];
+  notAttempted: string[];
+}
+
+export interface ConciergeDescend {
+  surface: string;
+  label: string;
+  scope?: Record<string, unknown>;
+}
+
+export interface ConciergeTurn {
+  id: string;
+  intent: ConciergeIntent;
+  input: string;
+  /** Grounded markdown with [S#] citations, or null for navigate/refusal turns. */
+  answerMarkdown: string | null;
+  refusal?: { reason: string; suggestions: string[] };
+  grounding: GroundingReport | null;
+  provider: string;
+  steps: ConciergeStep[];
+  coverage: CoverageReport;
+  descend: ConciergeDescend[];
+  related?: SearchResult[];
+  outline?: AutoResearchOutline;
+  outlineCoverage?: Record<string, number>;
+  insightReportId?: string;
+  escalation?: { prompt: string; topic: string };
+  createdAt: string;
+}
+
 export interface QualitySourceCatalogPayload {
   registryVersion: number;
   sources: QualitySourceCatalogEntry[];

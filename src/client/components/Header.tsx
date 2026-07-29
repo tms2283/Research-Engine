@@ -3,9 +3,10 @@ import { BookOpen, Bot, Columns3, Database, FileOutput, GraduationCap, Highlight
 import { Project } from "../../shared/types";
 import { formatProjectLabel } from "../utils/projectLabels";
 
-export type Surface = "notebook" | "search" | "reader" | "graph" | "outputs" | "insights" | "agents" | "auto-research" | "evidence" | "learning" | "canvas" | "settings";
+export type Surface = "concierge" | "notebook" | "search" | "reader" | "graph" | "outputs" | "insights" | "agents" | "auto-research" | "evidence" | "learning" | "canvas" | "settings";
 
 export const surfaces: Array<{ id: Surface; label: string; Icon: typeof BookOpen }> = [
+  { id: "concierge", label: "Concierge", Icon: Sparkles },
   { id: "notebook", label: "Notebook", Icon: Database },
   { id: "search", label: "Search", Icon: Search },
   { id: "auto-research", label: "Auto Research", Icon: FlaskConical },
@@ -21,6 +22,7 @@ export const surfaces: Array<{ id: Surface; label: string; Icon: typeof BookOpen
 ];
 
 const PRIMARY_SURFACE_IDS: Surface[] = [
+  "concierge",
   "notebook",
   "search",
   "auto-research",

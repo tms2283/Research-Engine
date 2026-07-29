@@ -75,7 +75,7 @@ function App() {
     onGraphQueryChangePatch((current) => ({ ...current, ...patch }));
   }, [onGraphQueryChangePatch]);
 
-  const [surface, setSurface] = useState<Surface>(() => surfaceFromLocation() ?? "search");
+  const [surface, setSurface] = useState<Surface>(() => surfaceFromLocation() ?? "concierge");
   const [sourceIds, setSourceIds] = useState<string[]>([]);
   const [welcomeProjectName, setWelcomeProjectName] = useState("");
   const [guideDismissed, setGuideDismissed] = useState(() => isResearchGuideDismissed(activeProjectId));
@@ -107,7 +107,7 @@ function App() {
     if (activeProjectId) {
       const fromHash = surfaceFromLocation();
       const saved = localStorage.getItem(LAST_SURFACE_KEY) as Surface | null;
-      const next = fromHash || saved || "search";
+      const next = fromHash || saved || "concierge";
       setSurface(next);
       window.history.replaceState(null, "", `#${next}`);
     }
@@ -269,7 +269,7 @@ function App() {
     }
     await createProject(name);
     setWelcomeProjectName("");
-    commitSurface("search");
+    commitSurface("concierge");
   }
 
   async function tryDemoProject() {
@@ -282,7 +282,7 @@ function App() {
           ? `Reopened demo project with ${result.sourceCount} sample sources`
           : `Demo project loaded with ${result.sourceCount} sample sources`
       );
-      commitSurface("notebook");
+      commitSurface("concierge");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not create demo project");
     } finally {

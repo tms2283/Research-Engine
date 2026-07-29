@@ -1,4 +1,4 @@
-import { captureViaOmniDL } from "./ingestion";
+import { acquireViaBroker } from "./acquisitionBroker";
 
 export interface OmniDLHandoffRequest {
   projectId: string;
@@ -6,43 +6,41 @@ export interface OmniDLHandoffRequest {
   title?: string;
 }
 
+/**
+ * Legacy handoff name — routes through the Acquisition Broker contract so
+ * callers keep working while coverage/provenance use the versioned ABI.
+ */
 export async function handoffToOmniDL(input: OmniDLHandoffRequest) {
-  const capture = await captureViaOmniDL(input.url, { titleHint: input.title });
-  return {
-    success: capture.success,
+  const result = await acquireViaBroker({
+    projectId: input.projectId,
     url: input.url,
-    title: capture.title,
-    contentPreview: capture.content.slice(0, 500),
-    message: capture.success
-      ? "OmniDL captured content successfully. You can ingest it into the project next."
-      : "OmniDL is not running or could not capture this URL. Start the daemon on port 7777 or ingest manually."
+    titleHint: input.title,
+    reason: "user_requested",
+    ingestOnSuccess: false
+  });
+  return {
+    success: result.status === "captured" || result.status === "ingested",
+    url: result.url,
+    title: result.title,
+    contentPreview: result.contentPreview,
+    message: result.message,
+    acquisition: result
   };
 }
 
 export async function ingestFromOmniDL(input: OmniDLHandoffRequest) {
-  const capture = await captureViaOmniDL(input.url, { titleHint: input.title });
-  if (!capture.success || !capture.content.trim()) {
-    return {
-      success: false,
-      message: "OmniDL capture failed. Ensure the daemon is running at OMNIDL_URL (default http://localhost:7777)."
-    };
-  }
-
-  const { ingestSource } = await import("./ingestion");
-  const result = await ingestSource({
+  const result = await acquireViaBroker({
     projectId: input.projectId,
-    kind: "web",
-    title: capture.title || input.title || input.url,
-    uri: input.url,
-    content: capture.content,
-    trustLabel: "web_secondary",
-    metadata: { capturedVia: "omnidl" }
+    url: input.url,
+    titleHint: input.title,
+    reason: "user_requested",
+    ingestOnSuccess: true
   });
-
   return {
-    success: true,
-    message: `Ingested "${result.source.title}" from OmniDL`,
-    documentId: result.document.id,
-    sourceId: result.source.id
+    success: result.status === "ingested",
+    message: result.message,
+    documentId: result.documentId,
+    sourceId: result.sourceId,
+    acquisition: result
   };
 }

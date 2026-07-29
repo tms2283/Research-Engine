@@ -84,6 +84,36 @@ export function GraphSurface(props: GraphSurfaceProps) {
   const [edgeKind, setEdgeKind] = useState<string>("related");
   const [showFilters, setShowFilters] = useState(true);
   const [suggestNote, setSuggestNote] = useState<string | null>(null);
+  const [metrics, setMetrics] = useState<{
+    communityCount: number;
+    modularityApprox: number;
+    topicalDiversity: number;
+    topBridges: Array<{ nodeId: string; label: string; betweenness: number; communityId: number }>;
+    structuralGaps: Array<{ labelA: string; labelB: string; bridgeScore: number; rationale: string }>;
+  } | null>(null);
+  const [metricsError, setMetricsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { api } = await import("../api");
+        const payload = await api.graphMetrics(projectId);
+        if (!cancelled) {
+          setMetrics(payload.metrics);
+          setMetricsError(null);
+        }
+      } catch (caught) {
+        if (!cancelled) {
+          setMetrics(null);
+          setMetricsError(caught instanceof Error ? caught.message : "Could not load graph metrics");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, graph.nodes.length, graph.edges.length]);
 
   async function handleSuggestView() {
     const { api } = await import("../api");
@@ -306,6 +336,56 @@ export function GraphSurface(props: GraphSurfaceProps) {
               {Object.entries(graph.stats.edgeKindCounts).map(([kind, count]) => (
                 <div key={kind} className="stat-row"><span>{kind}</span><strong>{count}</strong></div>
               ))}
+            </section>
+
+            <section className="graph-metrics-panel" aria-label="Gaps and bridges">
+              <h3>Gaps &amp; bridges</h3>
+              {metricsError && <p className="muted small">{metricsError}</p>}
+              {!metrics && !metricsError && <p className="muted small">Loading network metrics…</p>}
+              {metrics && (
+                <>
+                  <div className="stat-row"><span>Communities</span><strong>{metrics.communityCount}</strong></div>
+                  <div className="stat-row"><span>Modularity</span><strong>{metrics.modularityApprox.toFixed(2)}</strong></div>
+                  <div className="stat-row"><span>Diversity</span><strong>{metrics.topicalDiversity.toFixed(2)}</strong></div>
+                  <h4 className="graph-metrics-subhead">Top bridges</h4>
+                  {metrics.topBridges.length === 0 ? (
+                    <p className="muted small">No bridge nodes yet — ingest more linked sources.</p>
+                  ) : (
+                    <ul className="graph-metrics-list">
+                      {metrics.topBridges.slice(0, 5).map((bridge) => (
+                        <li key={bridge.nodeId}>
+                          <button
+                            type="button"
+                            className="linkish"
+                            onClick={() => {
+                              const node = graph.nodes.find((item) => item.id === bridge.nodeId);
+                              if (node) onSelectNode(node);
+                            }}
+                          >
+                            {bridge.label}
+                          </button>
+                          <small>betweenness {bridge.betweenness.toFixed(3)} · c{bridge.communityId}</small>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <h4 className="graph-metrics-subhead">Structural gaps</h4>
+                  {metrics.structuralGaps.length === 0 ? (
+                    <p className="muted small">No cross-community gaps detected.</p>
+                  ) : (
+                    <ul className="graph-metrics-list">
+                      {metrics.structuralGaps.slice(0, 5).map((gap) => (
+                        <li key={`${gap.labelA}-${gap.labelB}`}>
+                          <strong>{gap.labelA}</strong>
+                          <span> ↔ </span>
+                          <strong>{gap.labelB}</strong>
+                          <small title={gap.rationale}>score {gap.bridgeScore.toFixed(3)}</small>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
             </section>
 
             <GraphIntelligencePanel

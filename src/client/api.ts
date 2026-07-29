@@ -58,7 +58,8 @@ import type {
   SourceAuditPayload,
   PluginInstallRecord,
   RetrievalConfig,
-  RetrievalAuditRecord
+  RetrievalAuditRecord,
+  ConciergeTurn
 } from "../shared/types";
 
 const API_BASE = "/api";
@@ -284,6 +285,13 @@ export const api = {
     request<{ results: SearchResult[] }>(`/projects/${projectId}/search`, { method: "POST", ...jsonBody({ query, limit }) }),
   ask: (payload: any) =>
     request<{ answer: string; grounding: any; messageId?: string; related?: SearchResult[] }>(`/projects/${payload.projectId}/ask`, { method: "POST", ...jsonBody(payload) }),
+  concierge: (payload: {
+    projectId: string;
+    input: string;
+    intentOverride?: "explain" | "research" | "compare" | "navigate";
+    frameworkId?: string;
+    egress?: { approved: boolean; redaction: "none" | "mask_sensitive" };
+  }) => request<ConciergeTurn>(`/projects/${payload.projectId}/concierge`, { method: "POST", ...jsonBody(payload) }),
   chatSources: (payload: any) =>
     request<{ answer: string; grounding: any; messageId?: string; related?: SearchResult[] }>(`/projects/${payload.projectId}/ask`, { method: "POST", ...jsonBody(payload) }),
   explainSelection: (payload: any) =>
@@ -500,6 +508,34 @@ export const api = {
     request<{ success: boolean; message: string; contentPreview?: string }>("/integrations/omnidl/handoff", { method: "POST", ...jsonBody(payload) }),
   omnidlIngest: (payload: { projectId: string; url: string; title?: string }) =>
     request<{ success: boolean; message: string; documentId?: string }>("/integrations/omnidl/ingest", { method: "POST", ...jsonBody(payload) }),
+  acquisitionHealth: () =>
+    request<{ contractVersion: number; reachable: boolean; baseUrl: string; latencyMs: number | null; message: string }>("/integrations/acquisition/health"),
+  acquire: (payload: {
+    projectId: string;
+    url: string;
+    titleHint?: string;
+    reason?: "hard_target" | "user_requested" | "locator_recommended" | "refresh";
+    ingestOnSuccess?: boolean;
+  }) => request<{
+    contractVersion: number;
+    status: string;
+    url: string;
+    title?: string;
+    message: string;
+    documentId?: string;
+    sourceId?: string;
+    daemonReachable: boolean;
+  }>(`/projects/${payload.projectId}/acquisition`, { method: "POST", ...jsonBody(payload) }),
+  graphMetrics: (projectId: string) =>
+    request<{ metrics: {
+      nodeCount: number;
+      edgeCount: number;
+      communityCount: number;
+      modularityApprox: number;
+      topicalDiversity: number;
+      topBridges: Array<{ nodeId: string; label: string; betweenness: number; communityId: number }>;
+      structuralGaps: Array<{ labelA: string; labelB: string; bridgeScore: number; rationale: string }>;
+    } }>(`/projects/${projectId}/graph/metrics`),
 
   listInsightHistory: (projectId: string) => request<{ history: Array<{ id: string; prompt: string; mode: string; frameworks?: string[]; groundingScore: number; createdAt: string }> }>(`/projects/${projectId}/insights/history`),
   getInsightReport: (insightId: string) => request<{ report: InsightReportPayload }>(`/insights/${insightId}`),

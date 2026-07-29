@@ -2,13 +2,52 @@
 
 
 
-**Last updated:** 2026-07-28  
+**Last updated:** 2026-07-29  
 
 **Workspace:** `L:\AIS\schmoco-research-engine\v2`  
 
 **Scope:** Track A only — see `docs/TRACK_A_BOUNDARY.md`  
 
 **Integration hooks:** `docs/ECOSYSTEM_REFERENCE.md`
+
+## 2026-07-29 — Lower-tier handoff completed
+
+Finished `docs/superpowers/plans/2026-07-29-lower-tier-handoff.md`:
+
+- Grounded-explain + thin-coverage Concierge tests (no remaining `it.todo`)
+- RESEARCH path OmniDL health annotation (honest, no false “searched”)
+- GraphSurface “Gaps & bridges” panel via `/graph/metrics`
+- Verified: lint PASS, **276/276** tests, build + bundle budget PASS
+
+[SKIPPED] Manual browser Concierge E2E walkthrough — no interactive browser session in this pass; run demo → Concierge locally when convenient. - Agent, 2026-07-29
+
+---
+
+## 2026-07-29 — Concierge client + Acquisition Broker + graph metrics
+
+### Shipped this cut
+
+- **Concierge surface (A2 client):** `ConciergeSurface.tsx` wired as default primary nav surface; EvidenceCard transcript; framework override for COMPARE; citation → Reader; escalate → RESEARCH. Server orchestrator already present (`hub/concierge.ts`).
+- **Acquisition Broker (A3):** `hub/acquisitionBroker.ts` — versioned `AcquisitionRequest/Result` v1, health probe, honest offline → `manual_review`. Legacy `omnidlHandoff` now delegates to the broker. Routes: `GET /integrations/acquisition/health`, `POST /projects/:id/acquisition`.
+- **Graph network metrics (B1):** pure-TS Brandes betweenness, label-propagation communities, structural gaps — `hub/graphMetrics.ts` + `GET /projects/:id/graph/metrics`. No new dependency.
+- **Lower-tier handoff:** `docs/superpowers/plans/2026-07-29-lower-tier-handoff.md` — finish the one `it.todo` grounded-explain fixture + optional Graph UI panel + Concierge omnidl coverage live probe.
+
+### Verified evidence (2026-07-29)
+
+| Check | Result |
+|---|---|
+| `npm run lint` | PASS |
+| `npm test` | **273 PASS / 1 todo** (64 files) |
+
+### Next for lower-tier model
+
+Follow `docs/superpowers/plans/2026-07-29-lower-tier-handoff.md` exactly. Do not redesign the broker or metrics.
+
+### Pending user action
+
+`git push` to `github.com/tms2283/Research-Engine.git` still needs manual credential auth in the user's terminal.
+
+---
 
 ## 2026-07-28 — Ultimate-app workover kickoff: Tier A1 CognitionProvider shipped
 

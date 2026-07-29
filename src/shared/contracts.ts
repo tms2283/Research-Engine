@@ -222,6 +222,14 @@ export const chatSourcesSchema = z.object({
   customInstruction: z.string().optional()
 });
 
+export const conciergeRequestSchema = z.object({
+  projectId: z.string().min(1),
+  input: z.string().min(2).max(4000),
+  intentOverride: z.enum(["explain", "research", "compare", "navigate"]).optional(),
+  frameworkId: z.string().min(1).max(80).optional(),
+  egress: egressControlSchema.optional()
+});
+
 export const insightSynthesisSchema = z.object({
   projectId: z.string().min(1),
   prompt: z.string().min(4).max(4000),

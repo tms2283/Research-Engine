@@ -5,6 +5,10 @@ import { health } from "./hub/health";
 import { streamAutoResearchOutline } from "./hub/autoResearch";
 import { formatSseEvent, subscribeAgentRunStream } from "./hub/autoResearchStream";
 import { getAgentRun } from "./hub/agents";
+import { orchestrateConcierge } from "./hub/concierge";
+import { acquireViaBroker, probeAcquisitionBroker } from "./hub/acquisitionBroker";
+import { computeGraphNetworkMetrics } from "./hub/graphMetrics";
+import { listGraphNodes, listGraphEdges } from "./hub/graph";
 import {
 
   chatSources,
@@ -306,6 +310,19 @@ apiRouter.post("/academic/obscure-discovery", (req, res) => asyncRoute(async () 
 
 // Intelligence (real LLM-backed for best quality)
 apiRouter.post("/projects/:id/ask", (req, res) => asyncRoute(async () => chatSources({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/projects/:id/concierge", (req, res) => asyncRoute(async () => orchestrateConcierge({ ...req.body, projectId: req.params.id }), res));
+apiRouter.get("/integrations/acquisition/health", (_req, res) => asyncRoute(async () => probeAcquisitionBroker(), res));
+apiRouter.post("/projects/:id/acquisition", (req, res) => asyncRoute(async () => acquireViaBroker({ ...req.body, projectId: req.params.id }), res));
+apiRouter.get("/projects/:id/graph/metrics", (req, res) => asyncRoute(async () => {
+  const nodes = listGraphNodes(req.params.id).map((node) => ({ id: node.id, label: node.label, kind: node.kind }));
+  const edges = listGraphEdges(req.params.id).map((edge) => ({
+    id: edge.id,
+    sourceId: edge.sourceNodeId,
+    targetId: edge.targetNodeId,
+    kind: edge.kind
+  }));
+  return { metrics: computeGraphNetworkMetrics(nodes, edges) };
+}, res));
 apiRouter.post("/projects/:id/explain", (req, res) => asyncRoute(async () => explainSelection({ ...req.body, projectId: req.params.id }), res));
 apiRouter.post("/projects/:id/search", (req, res) => asyncRoute(async () => hybridSearch({ ...req.body, projectId: req.params.id }), res));
 

@@ -11,6 +11,7 @@ import { LearningSurface } from "../surfaces/LearningSurface";
 import { CanvasSurface } from "../surfaces/CanvasSurface";
 import { InsightSurface } from "../surfaces/InsightSurface";
 import { SettingsSurface } from "../surfaces/SettingsSurface";
+import { ConciergeSurface } from "../surfaces/ConciergeSurface";
 import type { GraphQueryPayload } from "../api";
 import type { GraphQueryState } from "../hooks/useGraph";
 import { resolveDocumentIdFromGraphNode } from "../utils/graphNavigation";
@@ -135,6 +136,32 @@ export function SurfaceContainer(props: SurfaceContainerProps) {
 
   return (
     <div className="surface-container">
+      {surface === "concierge" && (
+        <ConciergeSurface
+          projectId={projectId}
+          resolveEgress={resolveActionEgress}
+          onSetSurface={onSetSurface}
+          onOpenCitation={(related, citationIndex) => {
+            const hit = related[citationIndex - 1];
+            if (!hit) {
+              setError("Citation target not found in retrieved passages.");
+              return;
+            }
+            const document = snapshot?.documents.find((doc) => doc.sourceId === hit.sourceId);
+            if (!document) {
+              setError("No ingested document for this citation — ingest the source first.");
+              return;
+            }
+            onSetFocusPassageId?.(hit.passageId);
+            onSetActiveDocumentId(document.id);
+            onSetSurface("reader");
+            setMessage(`Opened [S${citationIndex}] in Reader`);
+          }}
+          onError={setError}
+          onNotice={setMessage}
+        />
+      )}
+
       {surface === "reader" && (
         <ReaderSurface
           projectId={projectId}
