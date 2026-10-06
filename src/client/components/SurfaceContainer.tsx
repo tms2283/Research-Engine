@@ -201,6 +201,10 @@ export function SurfaceContainer(props: SurfaceContainerProps) {
           onToggleSource={onToggleSource}
           onIngested={onIngested}
           onGoToSearch={() => onSetSurface("search")}
+          onOpenDocument={async (documentId) => {
+            await onIngested(documentId);
+            onSetSurface("reader");
+          }}
           onGenerated={async () => {
             await onRefreshProject();
             setMessage("Notebook Studio output generated");

@@ -196,7 +196,7 @@ describe("release drills — schema upgrade preserves project data", () => {
     ).toBeUndefined();
 
     const result = runMigrations(db);
-    expect(result.applied).toEqual([7]);
+    expect(result.applied).toEqual([7, 8, 9, 10, 11, 12, 13]);
     expect(result.current).toBe(CURRENT_SCHEMA_VERSION);
 
     const project = db.prepare("select name, description, egress_mode from projects where id = ?")
@@ -214,6 +214,18 @@ describe("release drills — schema upgrade preserves project data", () => {
     });
     expect(source).toMatchObject({ title: "Pre-upgrade source", status: "ready" });
     expect(snapshotsAfter?.name).toBe("graph_snapshots");
+    expect(
+      (db.prepare("select name from sqlite_master where type = 'table' and name = 'research_lines'").get() as { name: string } | undefined)?.name
+    ).toBe("research_lines");
+    expect(
+      (db.prepare("select name from sqlite_master where type = 'table' and name = 'method_runs'").get() as { name: string } | undefined)?.name
+    ).toBe("method_runs");
+    expect(
+      (db.prepare("select name from sqlite_master where type = 'table' and name = 'epistemic_objects'").get() as { name: string } | undefined)?.name
+    ).toBe("epistemic_objects");
+    expect(
+      (db.prepare("select name from sqlite_master where type = 'table' and name = 'epistemic_object_events'").get() as { name: string } | undefined)?.name
+    ).toBe("epistemic_object_events");
   });
 });
 

@@ -19,7 +19,7 @@ import type { GraphQueryState } from "./hooks/useGraph";
 import { useAppShell } from "./hooks/useAppShell";
 import { useSelectionPaneActions } from "./hooks/useSelectionPaneActions";
 import { useGlobalMarkup } from "./hooks/useGlobalMarkup";
-import { dedupeProjectsForWelcome, formatProjectLabel } from "./utils/projectLabels";
+import { dedupeProjectsForWelcome, formatProjectLabel, isPopInboxProject } from "./utils/projectLabels";
 import type { DepthMode, Passage } from "../shared/types";
 
 const LAST_SURFACE_KEY = "rcc_last_surface";
@@ -458,12 +458,15 @@ function App() {
                       {welcomeProjects.map((p) => (
                         <button
                           key={p.id}
-                          className="project-card"
+                          className={`project-card${isPopInboxProject(p) ? " project-card-pop" : ""}`}
                           onClick={() => void loadProjectById(p.id)}
                         >
                           <FolderOpen size={20} />
                           <div className="text-left">
                             <div className="font-bold">{formatProjectLabel(p)}</div>
+                            {isPopInboxProject(p) ? (
+                              <div className="muted text-sm">OS captures from POP land here</div>
+                            ) : null}
                           </div>
                         </button>
                       ))}

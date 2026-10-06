@@ -86,6 +86,7 @@ export default function SearchSurface({
   const [busy, setBusy] = useState(false);
   const [searchResults, setSearchResults] = useState<LocateResult[]>([]);
   const [diagnostics, setDiagnostics] = useState<LocateResponse["diagnostics"] | null>(null);
+  const [searchWarnings, setSearchWarnings] = useState<string[]>([]);
   const [runHistory, setRunHistory] = useState<Array<{ id: string; query: string; createdAt: string; resultCount: number }>>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [discoveryPanel, setDiscoveryPanel] = useState<DiscoveryPanel>("standard");
@@ -234,6 +235,7 @@ export default function SearchSurface({
       });
       setSearchResults(response.results);
       setDiagnostics(response.diagnostics);
+      setSearchWarnings(response.warnings ?? []);
       await loadHistory();
       if (response.results.length === 0) {
         onNotice?.("Search completed — no matches. Try a broader query or different mode.");
@@ -477,7 +479,9 @@ export default function SearchSurface({
           )}
           {!localLibraryOnly && includeExternal && (
             <p className="search-mode-hint chat-hint">
-              External indexes require network and configured providers.
+              {mode === "academic"
+                ? "Academic mode searches public scholarly metadata indexes, including PubMed and Europe PMC, and reports provider failures."
+                : "External indexes require network and configured providers."}
               {exaConfigured && (
                 <> <span className="provider-chip exa-provider-chip">Exa semantic search active</span></>
               )}
@@ -506,6 +510,12 @@ export default function SearchSurface({
       </div>
 
       <div className="search-results-pane flex-1 overflow-y-auto">
+        {discoveryPanel === "standard" && searchWarnings.length > 0 && (
+          <div className="search-mode-banner manual-seed-banner" role="status">
+            <Shield size={16} />
+            <span><strong>Coverage warning.</strong> {searchWarnings.join(" ")}</span>
+          </div>
+        )}
         {discoveryPanel === "obscure" && obscureResults.length > 0 ? (
           <div className="search-results-grid">
             {obscureResults.map((result, idx) => (
@@ -562,6 +572,9 @@ export default function SearchSurface({
                     <div className="search-result-meta">
                       {result.locatorHints.providerClass === "local_index" && (
                         <span className="provider-chip local-library-chip">Your library</span>
+                      )}
+                      {result.locatorHints.providerClass === "academic_metadata" && (
+                        <span className="provider-chip">Academic metadata</span>
                       )}
                       {(result.provider === "exa" || result.provider === "Exa") && (
                         <span className="provider-chip exa-provider-chip">External (Exa)</span>
@@ -655,6 +668,11 @@ export default function SearchSurface({
           {diagnostics.external && (
             <span>Providers: {diagnostics.external.successCount}/{diagnostics.external.providerCount} OK</span>
           )}
+          {diagnostics.providerClassCoverage?.map((coverage) => (
+            <span key={coverage.providerClass} className={`provider-chip mini${coverage.status === "succeeded" ? "" : " warning"}`}>
+              {coverage.providerClass.replace(/_/g, " ")}: {coverage.resultCount} · {coverage.status}
+            </span>
+          ))}
           {exaConfigured && includeExternal && (
             <span className="provider-chip exa-provider-chip mini">Exa ready</span>
           )}

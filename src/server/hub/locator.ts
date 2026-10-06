@@ -85,7 +85,8 @@ export async function locateSources(input: unknown): Promise<LocateResponse> {
     policyNotes.add("provider_egress_blocked");
   }
 
-  const externalDiagnostics = externalResultsRaw.map(r => r.diagnostics).flat().filter(Boolean) as any[];
+  const externalDiagnosticSummaries = externalResultsRaw.map((run) => run.diagnostics).flat().filter(Boolean);
+  const externalProviderDiagnostics = externalDiagnosticSummaries.flatMap((diagnostic) => diagnostic?.providers ?? []);
 
   const externalResults: DiscoveryResult[] = externalResultsRaw
     .map((run) => run.variantResults.map((vr) => ({
@@ -115,14 +116,39 @@ export async function locateSources(input: unknown): Promise<LocateResponse> {
     });
   }
 
-  const providerClassStatus = new Map<LocatorProviderClass, "succeeded" | "skipped" | "failed">();
-  for (const v of queryPlan.variants) {
-    providerClassStatus.set(v.providerClass, "succeeded");
-    if ((v.providerClass === "exposure_metadata" || v.providerClass === "infrastructure_history") && (!providerContext.authorizedScope?.domains?.length)) {
-       providerClassStatus.set(v.providerClass, "skipped");
-       warnings.add(`Provider class ${v.providerClass} requires an authorized scope.`);
+  const providerClassStatus = new Map<LocatorProviderClass, "succeeded" | "empty" | "skipped" | "failed">();
+  const providerClassReason = new Map<LocatorProviderClass, string>();
+  for (const providerClass of new Set(queryPlan.variants.map((variant) => variant.providerClass))) {
+    if (providerClass === "local_index") {
+      providerClassStatus.set(providerClass, providerContext.includeLocal ? "succeeded" : "skipped");
+      continue;
     }
+    if ((providerClass === "exposure_metadata" || providerClass === "infrastructure_history") && (!providerContext.authorizedScope?.domains?.length)) {
+      providerClassStatus.set(providerClass, "skipped");
+      providerClassReason.set(providerClass, "authorized_scope_required");
+      warnings.add(`Provider class ${providerClass} requires an authorized scope.`);
+      continue;
+    }
+    const classRun = externalResultsRaw.find((run) => run.providerClass === providerClass);
+    if (!classRun?.attempted) {
+      providerClassStatus.set(providerClass, providerClass === "watchlist_delta" ? "empty" : "skipped");
+      if (providerClass !== "watchlist_delta") providerClassReason.set(providerClass, "provider_class_not_attempted");
+      continue;
+    }
+    const failed = classRun.diagnostics
+      .flatMap((diagnostic) => diagnostic?.providers ?? [])
+      .some((provider) => provider.ok === false);
+    providerClassStatus.set(providerClass, failed && classRun.variantResults.length === 0 ? "failed" : "succeeded");
+    if (failed && classRun.variantResults.length === 0) warnings.add(`Provider class ${providerClass} failed to return usable results.`);
   }
+  const providerClassCoverage = [...new Map(queryPlan.variants.map((variant) => [variant.providerClass, {
+    providerClass: variant.providerClass,
+    status: providerClassStatus.get(variant.providerClass) || "skipped",
+    resultCount: variant.providerClass === "local_index"
+      ? localResults.length
+      : externalResults.filter((result) => result.locatorHints?.providerClass === variant.providerClass).length,
+    reason: providerClassReason.get(variant.providerClass)
+  }])).values()];
 
   const response: LocateResponse = {
     runId: id("loc"),
@@ -133,19 +159,16 @@ export async function locateSources(input: unknown): Promise<LocateResponse> {
       privacy: parsed.projectId,
       providerClasses: queryPlan.variants.map((v) => v.providerClass),
       queryPlan,
-      providerClassCoverage: [...new Map(queryPlan.variants.map((v) => [v.providerClass, {
-        providerClass: v.providerClass,
-        status: providerClassStatus.get(v.providerClass) || "succeeded",
-        resultCount: externalResults.filter((r) => r.locatorHints?.providerClass === v.providerClass).length,
-        reason: providerClassStatus.get(v.providerClass) === "skipped" ? "authorized_scope_required" : undefined
-      }])).values()],
+      providerClassCoverage,
       policyNotes: Array.from(policyNotes),
-      researchGaps: [],
+      researchGaps: providerClassCoverage
+        .filter((coverage) => coverage.status !== "succeeded")
+        .map((coverage) => `${coverage.providerClass}:${coverage.status}`),
       external: {
-        providerCount: externalDiagnostics.length,
-        successCount: externalDiagnostics.filter(d => d?.ok !== false).length,
-        failureCount: externalDiagnostics.filter(d => d?.ok === false).length,
-        providers: externalDiagnostics
+        providerCount: externalProviderDiagnostics.length,
+        successCount: externalProviderDiagnostics.filter((diagnostic) => diagnostic.ok).length,
+        failureCount: externalProviderDiagnostics.filter((diagnostic) => !diagnostic.ok).length,
+        providers: externalProviderDiagnostics
       }
     }
   };
@@ -177,6 +200,7 @@ function mapDiscoveryToLocateResult(
   if (routing.reason) policyNotes.add(routing.reason);
   const gateReason = consentGateForResult(guardrail, providerClass, result);
 
+  const originalHints = result.locatorHints;
   const baseResult: LocateResult = {
     title: result.title,
     uri: result.uri || null,
@@ -188,16 +212,31 @@ function mapDiscoveryToLocateResult(
     confidence: clampConfidence(result.score || 0.5),
     recommendedHandler: routing.handler,
     recommendedHandlerReason: routing.reason,
-    locatorHints: (result as any).locatorHints || {
-      strategyId: variant.strategyId,
-      providerClass: variant.providerClass,
-      query: variant.query
+    locatorHints: {
+      ...originalHints,
+      sourceName: result.sourceName,
+      dedupeKey: result.dedupeKey,
+      trustLabel: result.trustLabel,
+      kind: result.kind,
+      redundancyCount: result.redundancyCount ?? 1,
+      supportingRepeats: result.supportingRepeats ?? [],
+      canUseWorkbenchIngest: routing.handler === "local_ingest",
+      providerClass,
+      policyReason: routing.reason,
+      plannedStrategy: originalHints?.strategyId ?? variant.strategyId,
+      fetchCandidate: false,
+      accessPerformed: false,
+      securityGateReason: gateReason
     },
     securityTags: allSecurityTags,
     riskTags,
     accessPerformed: false,
     localRefs: {},
-    metadata: {}
+    metadata: {
+      ...(result.pmid ? { pmid: result.pmid } : {}),
+      ...(result.providerScore === undefined ? {} : { providerScore: result.providerScore }),
+      ...(result.queryProvenance === undefined ? {} : { queryProvenance: result.queryProvenance })
+    }
   };
 
   return applyGuardrail(baseResult, gateReason);
@@ -252,13 +291,27 @@ function consentGateForResult(
   return null;
 }
 
-function mergeLocatorResults(results: DiscoveryResult[], maxResults: number) {
+export function mergeLocatorResults(results: DiscoveryResult[], maxResults: number) {
   const unique = new Map<string, DiscoveryResult>();
   for (const r of results) {
     const key = r.uri || `${r.sourceId}:${r.title}`;
     if (!unique.has(key)) unique.set(key, r);
   }
-  return { results: Array.from(unique.values()).slice(0, maxResults) };
+  const groups = new Map<string, DiscoveryResult[]>();
+  for (const result of unique.values()) {
+    const providerClass = result.locatorHints?.providerClass ?? "unclassified";
+    groups.set(providerClass, [...(groups.get(providerClass) ?? []), result]);
+  }
+  const interleaved: DiscoveryResult[] = [];
+  const maximumGroupLength = Math.max(0, ...[...groups.values()].map((group) => group.length));
+  for (let rank = 0; rank < maximumGroupLength && interleaved.length < maxResults; rank += 1) {
+    for (const group of groups.values()) {
+      const result = group[rank];
+      if (result) interleaved.push(result);
+      if (interleaved.length >= maxResults) break;
+    }
+  }
+  return { results: interleaved };
 }
 
 async function saveLocatorRun(

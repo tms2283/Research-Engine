@@ -10,9 +10,11 @@ import {
   BookOpen,
   Layers
 } from "lucide-react";
-import { api, type InsightReportPayload, type Project } from "../api";
+import { api, type BreakthroughReportPayload, type InsightReportPayload, type MethodRunPayload, type Project } from "../api";
+import { EpistemicEnvelope } from "../components/EpistemicEnvelope";
 import { MarkdownLite } from "../components/MarkdownLite";
 import { GroundingPanel } from "../components/GroundingPanel";
+import { ResearchIntegrityLab } from "../components/ResearchIntegrityLab";
 
 type InsightMode = "standard" | "serendipity" | "breakthrough";
 
@@ -24,6 +26,7 @@ interface Framework {
 }
 
 interface InsightReport extends InsightReportPayload {}
+type BreakthroughReport = BreakthroughReportPayload;
 
 interface InsightSurfaceProps {
   projectId: string;
@@ -42,7 +45,7 @@ interface InsightSurfaceProps {
 const MODE_HELP: Record<InsightMode, string> = {
   standard: "Rigorous multi-framework synthesis with full citations.",
   serendipity: "Hunt surprising bridges between distant ideas in your corpus.",
-  breakthrough: "Optimize for field-changing hypotheses — novelty × evidence."
+  breakthrough: "Generate non-obvious, testable research candidates — novelty × evidence."
 };
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -71,13 +74,35 @@ export function InsightSurface({
   const [mode, setMode] = useState<InsightMode>("breakthrough");
   const [prompt, setPrompt] = useState("");
   const [report, setReport] = useState<InsightReport | null>(null);
+  const [breakthrough, setBreakthrough] = useState<BreakthroughReport | null>(null);
   const [busy, setBusy] = useState(false);
+  const [breakthroughBusy, setBreakthroughBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [materializeBusy, setMaterializeBusy] = useState(false);
   const [crossProjectIds, setCrossProjectIds] = useState<string[]>([]);
   const [history, setHistory] = useState<Array<{ id: string; prompt: string; mode: string; groundingScore: number; createdAt: string }>>([]);
+  const [methodRuns, setMethodRuns] = useState<MethodRunPayload[]>([]);
+  const [methodAudit, setMethodAudit] = useState<Record<string, unknown> | null>(null);
+  const [methodAuditBusy, setMethodAuditBusy] = useState<string | null>(null);
 
   const sourceCount = snapshot?.sources.length ?? 0;
+  const displayReport: InsightReport | null = breakthrough
+    ? {
+        id: breakthrough.creativeInsightId,
+        projectId: breakthrough.projectId,
+        prompt: breakthrough.prompt,
+        mode: "breakthrough",
+        frameworks: breakthrough.methods,
+        connections: breakthrough.connections,
+        tensions: breakthrough.tensions,
+        hypotheses: breakthrough.hypotheses,
+        synthesisMarkdown: breakthrough.synthesisMarkdown,
+        groundingScore: breakthrough.groundingScore,
+        groundingWarnings: breakthrough.groundingWarnings,
+        passages: breakthrough.passages,
+        createdAt: breakthrough.createdAt
+      }
+    : report;
 
   useEffect(() => {
     void api.listSynthesisFrameworks()
@@ -85,6 +110,9 @@ export function InsightSurface({
       .catch(() => onError?.("Could not load synthesis frameworks"));
     void api.listInsightHistory(projectId)
       .then((res) => setHistory(res.history))
+      .catch(() => undefined);
+    void api.listMethodRuns(projectId)
+      .then((res) => setMethodRuns(res.runs))
       .catch(() => undefined);
     const prefill = sessionStorage.getItem("insightPrefillPrompt");
     if (prefill) {
@@ -120,6 +148,7 @@ export function InsightSurface({
     try {
       const result = await api.getInsightReport(insightId);
       setReport(result.report);
+      setBreakthrough(null);
       setPrompt(result.report.prompt);
       setMode(result.report.mode);
       setSelectedFrameworks(result.report.frameworks);
@@ -131,10 +160,11 @@ export function InsightSurface({
   }
 
   async function materializeToGraph() {
-    if (!report?.id) return;
+    const insightId = breakthrough?.creativeInsightId || report?.id;
+    if (!insightId) return;
     setMaterializeBusy(true);
     try {
-      const result = await api.materializeInsightGraph(report.id);
+      const result = await api.materializeInsightGraph(insightId);
       onNotice?.(`Materialized ${result.materialized.edges} graph edges from insight`);
       onGoToGraph?.();
     } catch (caught) {
@@ -145,11 +175,17 @@ export function InsightSurface({
   }
 
   async function exportArtifact() {
-    if (!report?.id) return;
+    const exportId = breakthrough?.methodRunId || report?.id;
+    if (!exportId) return;
     setExportBusy(true);
     try {
-      await api.exportInsightArtifact(report.id);
-      onNotice?.("Exported as Breakthrough Insight Report artifact");
+      if (breakthrough) {
+        await api.exportBreakthroughRunArtifact(breakthrough.methodRunId);
+        onNotice?.("Saved combined Breakthrough verification dossier");
+      } else {
+        await api.exportInsightArtifact(report!.id);
+        onNotice?.("Exported insight report artifact");
+      }
       onGoToOutputs?.();
     } catch (caught) {
       onError?.(caught instanceof Error ? caught.message : "Export failed");
@@ -165,6 +201,7 @@ export function InsightSurface({
       return;
     }
     setBusy(true);
+    setBreakthrough(null);
     try {
       const result = await api.runInsightSynthesis({
         projectId,
@@ -186,15 +223,47 @@ export function InsightSurface({
     }
   }
 
+  async function runBreakthroughMode() {
+    if (!prompt.trim()) return;
+    if (sourceCount < 2) {
+      onError?.("Breakthrough Mode needs at least 2 sources across domains.");
+      return;
+    }
+    setBreakthroughBusy(true);
+    setReport(null);
+    try {
+      const result = await api.runBreakthroughMode({
+        projectId,
+        prompt: prompt.trim(),
+        sourceIds: sourceIds.length > 0 ? sourceIds : undefined,
+        crossProjectIds: crossProjectIds.length > 0 ? crossProjectIds : undefined,
+        materializeGraph: true,
+        egress: await resolveEgress?.("Run Breakthrough Mode (topology + creative + adversarial)")
+      });
+      setBreakthrough(result.report);
+      onNotice?.(
+        `Breakthrough Mode complete · ${result.report.topologySummary.gapCount} gaps · MethodRun ${result.methodRun.id.slice(0, 16)}…`
+      );
+      const hist = await api.listInsightHistory(projectId);
+      setHistory(hist.history);
+      const runs = await api.listMethodRuns(projectId);
+      setMethodRuns(runs.runs);
+    } catch (caught) {
+      onError?.(caught instanceof Error ? caught.message : "Breakthrough Mode failed");
+    } finally {
+      setBreakthroughBusy(false);
+    }
+  }
+
   return (
     <div className="insight-surface flex flex-col h-full">
       <div className="surface-toolbar">
         <div>
           <div className="eyebrow">Insight Lab</div>
-          <h1>Breakthrough Synthesis</h1>
+          <h1>Breakthrough Workbench</h1>
           <p>
-            Cross-domain reasoning engines that combine distant sources, logical frameworks, and adversarial lenses —
-            grounded in your evidence, aimed at non-obvious discoveries.
+            Generate cross-domain research candidates, expose how they were produced, and make the next falsification step explicit.
+            Grounding is visible; no candidate is presented as a verified discovery.
           </p>
         </div>
       </div>
@@ -223,14 +292,21 @@ export function InsightSurface({
             <textarea
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(event) => {
+                if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                  event.preventDefault();
+                  void runBreakthroughMode();
+                }
+              }}
               placeholder="What breakthrough connection might exist between…?"
               rows={4}
               aria-label="Insight research prompt"
             />
+            <p className="chat-hint">Ctrl/⌘ + Enter runs the proof-carrying protocol.</p>
           </section>
 
           <section className="rail-section">
-            <div className="section-title"><Zap size={16} /><span>Synthesis mode</span></div>
+            <div className="section-title"><Zap size={16} /><span>Custom synthesis mode</span></div>
             {(["standard", "serendipity", "breakthrough"] as InsightMode[]).map((item) => (
               <label key={item} className={`mode-card ${mode === item ? "active" : ""}`}>
                 <input type="radio" name="insight-mode" checked={mode === item} onChange={() => setMode(item)} />
@@ -282,12 +358,81 @@ export function InsightSurface({
           <button
             type="button"
             className="primary-button insight-run"
-            onClick={() => void runSynthesis()}
-            disabled={busy || !prompt.trim()}
+            onClick={() => void runBreakthroughMode()}
+            disabled={breakthroughBusy || busy || !prompt.trim() || sourceCount < 2}
           >
             <Sparkles size={18} />
-            {busy ? "Synthesizing…" : "Generate breakthrough insight"}
+            {breakthroughBusy ? "Running proof-carrying protocol…" : "Run proof-carrying breakthrough"}
           </button>
+          <p className="chat-hint">
+            Fixed pathway: topology gaps → serendipity → analogy → breakthrough lens → red team → steel man. Produces a reproducible MethodRun receipt.
+          </p>
+
+          <button
+            type="button"
+            className="secondary-button insight-run"
+            onClick={() => void runSynthesis()}
+            disabled={busy || breakthroughBusy || !prompt.trim()}
+          >
+            <Zap size={18} />
+            {busy ? "Synthesizing…" : "Custom framework synthesis"}
+          </button>
+
+          {methodRuns.length > 0 && (
+            <details className="rail-section method-run-history">
+              <summary><GitBranch size={16} /><span>Proof receipts ({methodRuns.length})</span></summary>
+              <div className="compact-list">
+                {methodRuns.slice(0, 5).map((run) => {
+                  const envelope = run.outputs.epistemicEnvelope;
+                  const score = typeof run.outputs.groundingScore === "number"
+                    ? Math.round(run.outputs.groundingScore * 100)
+                    : null;
+                  return (
+                    <article key={run.id} className="method-run-chip">
+                      <div>
+                        <code>{run.id.slice(0, 18)}…</code>
+                        {envelope && <span className={`verification-rung verification-rung-${envelope.primaryRung.toLowerCase()}`}>{envelope.primaryRung}</span>}
+                      </div>
+                      <small>
+                        {run.methods.length} methods · {run.passageIds.length} passages
+                        {score !== null ? ` · ${score}% grounded` : ""}
+                      </small>
+                      <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time>
+                      <div className="method-run-audit-actions">
+                        <button type="button" disabled={methodAuditBusy === run.id} onClick={() => {
+                          setMethodAuditBusy(run.id);
+                          void api.replayMethodRun(projectId, run.id)
+                            .then((result) => {
+                              setMethodAudit(result);
+                              onNotice?.(`Replay ${String(result.status || "complete")}`);
+                            })
+                            .catch((caught) => onError?.(caught instanceof Error ? caught.message : String(caught)))
+                            .finally(() => setMethodAuditBusy(null));
+                        }}>Replay</button>
+                        {run.methods.length === 1 && run.methods[0] === "meta_analysis" && (
+                          <button type="button" disabled={methodAuditBusy === run.id} onClick={() => {
+                            setMethodAuditBusy(run.id);
+                            void api.ablateMethodRun(projectId, run.id, {
+                              componentIds: [run.methods[0]],
+                              metrics: [{ id: "primary-output", path: ["pooledEffect"], min: -100, max: 100, direction: "higher_is_better" }],
+                              budget: { maxExecutions: 2 }
+                            }).then((result) => {
+                              setMethodAudit(result);
+                              onNotice?.(`Ablation ${String(result.status || "complete")}`);
+                            }).catch((caught) => onError?.(caught instanceof Error ? caught.message : String(caught)))
+                              .finally(() => setMethodAuditBusy(null));
+                          }}>Ablate</button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              {methodAudit && <pre className="integrity-result">{JSON.stringify(methodAudit, null, 2)}</pre>}
+            </details>
+          )}
+
+          <ResearchIntegrityLab projectId={projectId} onError={onError} onNotice={onNotice} />
 
           {history.length > 0 && (
             <section className="rail-section">
@@ -310,26 +455,31 @@ export function InsightSurface({
         </aside>
 
         <main className="insight-results">
-          {!report ? (
+          {!displayReport ? (
             <div className="insight-empty">
               <Lightbulb size={56} />
-              <h2>Genius-grade synthesis starts here</h2>
+              <h2>A proof-carrying research loop starts here</h2>
               <p>
                 The Insight Lab deliberately pulls passages from <strong>different sources</strong> and applies
-                multiple reasoning frameworks to find bridges humans and generic AI miss.
+                multiple reasoning frameworks to surface candidates worth testing—not answers to trust on sight.
               </p>
               <ul>
+                <li><strong>Proof-carrying protocol</strong> — topology gaps → creative pack → adversarial pack with MethodRun provenance</li>
                 <li><strong>Serendipity</strong> — distant semantic neighbors, not just keyword matches</li>
-                <li><strong>Breakthrough</strong> — ranked hypotheses with falsification tests</li>
-                <li><strong>14 frameworks</strong> — dialectical, systems, inversion, red team, analogical fusion…</li>
-                <li><strong>Grounding panel</strong> — every synthesis shows citation score, invalid refs, and unsupported claims</li>
+                <li><strong>Thinking frameworks</strong> — dialectical, systems, inversion, red team, analogical fusion…</li>
+                <li><strong>Verification envelope</strong> — evidence, falsification debt, rung, and independent-review status stay visible</li>
               </ul>
             </div>
           ) : (
             <>
               <div className="insight-meta">
-                <span className="mode-chip">{report.mode}</span>
-                <span>{report.passages.length} diverse passages</span>
+                <span className="mode-chip">{breakthrough ? "research candidate" : displayReport.mode}</span>
+                <span>{displayReport.passages.length} diverse passages</span>
+                {breakthrough && (
+                  <span>
+                    {breakthrough.topologySummary.gapCount} gaps · {breakthrough.topologySummary.communityCount} communities
+                  </span>
+                )}
                 <div className="insight-actions">
                   <button type="button" className="icon-text-button" onClick={() => void materializeToGraph()} disabled={materializeBusy}>
                     <GitBranch size={16} />
@@ -337,10 +487,10 @@ export function InsightSurface({
                   </button>
                   <button type="button" className="icon-text-button" onClick={() => void exportArtifact()} disabled={exportBusy}>
                     <FileOutput size={16} />
-                    {exportBusy ? "Exporting…" : "Export artifact"}
+                    {exportBusy ? "Saving…" : breakthrough ? "Save verification dossier" : "Export artifact"}
                   </button>
                   {onGoToCanvas && (
-                    <button type="button" className="icon-text-button" onClick={() => onGoToCanvas(report.id)}>
+                    <button type="button" className="icon-text-button" onClick={() => onGoToCanvas(displayReport.id)}>
                       <GitBranch size={16} />
                       Serendipity graph
                     </button>
@@ -348,40 +498,126 @@ export function InsightSurface({
                 </div>
               </div>
 
+              {breakthrough && breakthrough.epistemicObjectId && (
+                <div className="claim-chip-row" aria-label="Minted Claim">
+                  <span className="mode-chip">Claim</span>
+                  <span className="muted">Epistemic Object {breakthrough.epistemicObjectId.slice(0, 18)}… · rung {breakthrough.epistemicEnvelope.primaryRung}</span>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => {
+                      void api.getEpistemicAblation(breakthrough.epistemicObjectId!)
+                        .then((ablation) => onNotice?.(`Ablation: ${ablation.methods.map((method) => method.id).join(", ") || "none"}`))
+                        .catch((caught) => onError?.(caught instanceof Error ? caught.message : String(caught)));
+                    }}
+                  >
+                    View ablation
+                  </button>
+                </div>
+              )}
+              {breakthrough && <EpistemicEnvelope envelope={breakthrough.epistemicEnvelope} />}
+
               <GroundingPanel
-                score={report.groundingScore}
-                totalCitations={report.groundingDetails?.totalCitations}
-                invalidCitations={report.groundingDetails?.invalidCitations}
-                unsupportedClaims={report.groundingDetails?.unsupportedClaims}
-                warnings={report.groundingWarnings}
-                passageCount={report.passages.length}
+                score={displayReport.groundingScore}
+                totalCitations={displayReport.groundingDetails?.totalCitations}
+                invalidCitations={displayReport.groundingDetails?.invalidCitations}
+                unsupportedClaims={displayReport.groundingDetails?.unsupportedClaims}
+                warnings={displayReport.groundingWarnings}
+                passageCount={displayReport.passages.length}
               />
 
-              {report.hypotheses.length > 0 && (
+              {breakthrough && breakthrough.structuralTargets.length > 0 && (
+                <section className="insight-cards">
+                  <h3>Structural targets (topology)</h3>
+                  <ul className="bridge-list">
+                    {breakthrough.structuralTargets.map((target, index) => (
+                      <li key={index} className="bridge-item">
+                        <strong>{target.labelA}</strong> ↔ <strong>{target.labelB}</strong>
+                        <small> score {target.bridgeScore.toFixed(3)} · {target.rationale}</small>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {breakthrough && breakthrough.methodProvenance.length > 0 && (
+                <section className="insight-cards">
+                  <h3>Method provenance</h3>
+                  <ul className="bridge-list">
+                    {breakthrough.methodProvenance.map((entry) => (
+                      <li key={`${entry.methodId}-${entry.role}`}>
+                        <span className="novelty-tag">{entry.role}</span> {entry.methodId}
+                        {entry.insightReportId ? ` · ${entry.insightReportId}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {displayReport.hypotheses.length > 0 && (
                 <section className="insight-cards">
                   <h3>Breakthrough hypotheses</h3>
                   <div className="hypothesis-grid">
-                    {report.hypotheses.map((hypothesis, index) => (
-                      <article key={index} className={`hypothesis-card novelty-${hypothesis.novelty}`}>
-                        <span className="novelty-tag">{hypothesis.novelty}</span>
-                        <p>{hypothesis.statement}</p>
-                        {hypothesis.falsificationTest && (
-                          <small><strong>Falsify:</strong> {hypothesis.falsificationTest}</small>
-                        )}
-                        {hypothesis.supportingRefs.length > 0 && (
-                          <span className="ref-tags">{hypothesis.supportingRefs.join(", ")}</span>
-                        )}
-                      </article>
-                    ))}
+                    {displayReport.hypotheses.map((hypothesis, index) => {
+                      const assessment = breakthrough?.epistemicEnvelope.hypothesisAssessments[index];
+                      return (
+                        <article key={index} className={`hypothesis-card novelty-${hypothesis.novelty}`}>
+                          <div className="hypothesis-card-header">
+                            <span className="novelty-tag">{hypothesis.novelty}</span>
+                            {assessment && (
+                              <span className={`verification-rung verification-rung-${assessment.rung.toLowerCase()}`}>
+                                {assessment.rung} · {assessment.status}
+                              </span>
+                            )}
+                          </div>
+                          <p>{hypothesis.statement}</p>
+                          {hypothesis.falsificationTest ? (
+                            <small className="hypothesis-falsifier"><strong>Falsify:</strong> {hypothesis.falsificationTest}</small>
+                          ) : assessment ? (
+                            <small className="hypothesis-falsifier missing"><strong>Debt:</strong> No falsification test extracted.</small>
+                          ) : null}
+                          {assessment && <small className="hypothesis-assessment">{assessment.rationale}</small>}
+                          {hypothesis.supportingRefs.length > 0 && (
+                            <span className="ref-tags">{hypothesis.supportingRefs.join(", ")}</span>
+                          )}
+                        </article>
+                      );
+                    })}
                   </div>
                 </section>
               )}
 
-              {report.connections.length > 0 && (
+              {breakthrough && (breakthrough.survivingClaims.length > 0 || breakthrough.falsification.length > 0) && (
+                <section className="insight-cards verification-queue">
+                  <div className="verification-queue-header">
+                    <div>
+                      <span className="eyebrow">Next research move</span>
+                      <h3>Verification queue</h3>
+                    </div>
+                    <span className="verification-pending-chip">Independent check pending</span>
+                  </div>
+                  <div className="verification-queue-grid">
+                    <article>
+                      <h4>Claims surviving the internal stress test</h4>
+                      {breakthrough.survivingClaims.length > 0 ? (
+                        <ol>{breakthrough.survivingClaims.map((claim) => <li key={claim}>{claim}</li>)}</ol>
+                      ) : <p className="muted">No surviving claim was extracted.</p>}
+                    </article>
+                    <article>
+                      <h4>Falsification tests to run next</h4>
+                      {breakthrough.falsification.length > 0 ? (
+                        <ol>{breakthrough.falsification.map((test) => <li key={test}>{test}</li>)}</ol>
+                      ) : <p className="muted">No falsifier was extracted; this is blocking verification.</p>}
+                    </article>
+                  </div>
+                </section>
+              )}
+
+              {displayReport.connections.length > 0 && (
                 <section className="insight-cards">
                   <h3>Cross-domain bridges</h3>
                   <ul className="bridge-list">
-                    {report.connections.map((connection, index) => (
+                    {displayReport.connections.map((connection, index) => (
                       <li key={index} className={`bridge-item novelty-${connection.novelty}`}>
                         <span className="novelty-tag">{connection.novelty}</span>
                         {connection.bridge}
@@ -391,11 +627,11 @@ export function InsightSurface({
                 </section>
               )}
 
-              {report.tensions.length > 0 && (
+              {displayReport.tensions.length > 0 && (
                 <section className="insight-cards">
                   <h3>Tensions & contradictions</h3>
                   <div className="tension-grid">
-                    {report.tensions.map((tension, index) => (
+                    {displayReport.tensions.map((tension, index) => (
                       <div key={index} className="tension-card">
                         <p><strong>A:</strong> {tension.claimA}</p>
                         {tension.claimB && <p><strong>B:</strong> {tension.claimB}</p>}
@@ -407,13 +643,13 @@ export function InsightSurface({
 
               <section className="insight-synthesis-doc">
                 <h3>Full synthesis</h3>
-                <MarkdownLite content={report.synthesisMarkdown} />
+                <MarkdownLite content={displayReport.synthesisMarkdown} />
               </section>
 
               <section className="insight-evidence">
-                <h3>Evidence corpus used</h3>
+                <h3>Evidence corpus used (global citation index)</h3>
                 <div className="evidence-grid">
-                  {report.passages.map((passage, index) => (
+                  {displayReport.passages.map((passage, index) => (
                     <article key={passage.passageId} className="evidence-card">
                       <header>
                         <strong>[S{index + 1}] {passage.title}</strong>

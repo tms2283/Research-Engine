@@ -37,8 +37,9 @@
 |-----|------|-----------|
 | OmniDL | `L:\AIS\OmniDL` | Capture payloads, vault refs, bypass |
 | Extension | `L:\AIS\OmniDL\apps\extension` | AIS menu → `/api/ais/*` |
+| POP | `X:\PROJECTS\Projects\POP_APP` | OS-wide Save/Extract → `POST /api/pop/capture` (Scholar is the notebook; POP is capture only) |
 
-Cartographer, Clarity, RoundTable, Core Brain, SCF — **parked for Scholar**; do not wire unless explicitly requested.
+Cartographer, RoundTable, Core Brain, SCF, subscription cockpit — **parked for Scholar**; do not wire unless explicitly requested. (Clarity = mental-health app; unrelated to Scholar.)
 
 ---
 

@@ -21,6 +21,8 @@ import { normalizeTextQuality } from "../textQuality";
 import { embedAndStorePassage } from "./embeddings";
 import { extractDocxText, extractEpubText, extractImageText, extractPdfText, extractXlsxTables } from "./formatExtractors";
 import { fetchRemoteResource } from "./remoteFetch";
+import { appraiseSource } from "./sourceAppraisal";
+import { normalizeExtractedEvidence } from "./evidenceNormalization";
 
 export async function ingestSource(input: unknown): Promise<{ document: DocumentRecord; source: Source }> {
   const parsed = ingestSourceSchema.parse(input);
@@ -139,6 +141,17 @@ export async function ingestSource(input: unknown): Promise<{ document: Document
   const refreshTarget = refreshSourceId ? getSource(refreshSourceId) : null;
   if (refreshTarget && refreshTarget.projectId !== parsed.projectId) throw new Error("Refresh source does not belong to this project");
   if (refreshTarget) metadata = { ...refreshTarget.metadata, ...metadata };
+  const appraisal = appraiseSource({
+    title,
+    abstract: content,
+    uri: parsed.uri ?? refreshTarget?.uri,
+    metadata: appraisalMetadata(metadata)
+  });
+  metadata.sourceAppraisal = appraisal;
+  const trustLabel = conservativeIngestionTrustLabel(
+    parsed.trustLabel || refreshTarget?.trustLabel || "web_secondary",
+    appraisal
+  );
 
   if (!refreshTarget && canonicalUri) {
     const byUrl = db.prepare("select id from sources where project_id = ? and canonical_url = ?")
@@ -166,6 +179,18 @@ export async function ingestSource(input: unknown): Promise<{ document: Document
   }
 
   const sourceId = refreshTarget?.id || id("src");
+  const extractionMethod = extractionMethodFor(kind, Boolean(parsed.content), metadata);
+  const passages = splitIntoPassages(content);
+  metadata.evidenceNormalization = {
+    version: 1,
+    ...normalizeExtractedEvidence({
+      sourceId,
+      content,
+      extractionMethod,
+      metadata,
+      segments: passages
+    })
+  };
   if (refreshTarget) {
     db.prepare(`
       update sources
@@ -177,7 +202,7 @@ export async function ingestSource(input: unknown): Promise<{ document: Document
       parsed.uri ?? refreshTarget.uri,
       canonicalUri ?? refreshTarget.canonicalUrl,
       hash,
-      parsed.trustLabel || refreshTarget.trustLabel,
+      trustLabel,
       json(metadata),
       timestamp,
       sourceId
@@ -194,7 +219,7 @@ export async function ingestSource(input: unknown): Promise<{ document: Document
       parsed.uri ?? null,
       canonicalUri,
       hash,
-      parsed.trustLabel || "web_secondary",
+      trustLabel,
       json(metadata),
       timestamp,
       timestamp
@@ -209,7 +234,6 @@ export async function ingestSource(input: unknown): Promise<{ document: Document
     await fs.writeFile(path.join(FILES_DIR, rawPath), rawBuffer);
   }
 
-  const extractionMethod = extractionMethodFor(kind, Boolean(parsed.content), metadata);
   db.prepare(`
     insert into documents (id, project_id, source_id, title, kind, extraction_method, word_count, quality_score, raw_path, created_at)
     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -226,7 +250,6 @@ export async function ingestSource(input: unknown): Promise<{ document: Document
     timestamp
   );
 
-  const passages = splitIntoPassages(content);
   if (!passages.length) {
     db.prepare("update sources set status = 'failed', updated_at = ? where id = ?").run(nowIso(), sourceId);
     throw new Error("No readable passages were produced from this source");
@@ -305,6 +328,29 @@ export async function ingestSource(input: unknown): Promise<{ document: Document
     if (!row) throw new Error("Existing source has no readable document");
     return { document: rowDocument(row), source };
   }
+}
+
+function appraisalMetadata(metadata: Record<string, unknown>) {
+  const { sourceType: _sourceType, publicationStage: _publicationStage, sourceAppraisal: _sourceAppraisal, ...appraisalInput } = metadata;
+  return appraisalInput;
+}
+
+function conservativeIngestionTrustLabel(
+  requestedLabel: Source["trustLabel"],
+  appraisal: ReturnType<typeof appraiseSource>
+): Source["trustLabel"] {
+  if (requestedLabel !== "primary_source") return requestedLabel;
+  if (appraisal.retractionStatus === "retracted") return "unverified_claim";
+  if (appraisal.evidenceClass === "evidence_synthesis" || appraisal.evidenceClass === "secondary") return "web_secondary";
+
+  const hasStrongPrimaryRecordSignal = appraisal.studyDesign === "dataset"
+    || appraisal.studyDesign === "registered_protocol";
+  if (appraisal.evidenceClass === "primary_record"
+    && (appraisal.publicationStage === "official_record" || appraisal.publicationStage === "registered_protocol")
+    && hasStrongPrimaryRecordSignal) {
+    return "primary_source";
+  }
+  return "unverified_claim";
 }
 
 function normalizeCsv(content: string, metadata: Record<string, unknown> = {}): string {

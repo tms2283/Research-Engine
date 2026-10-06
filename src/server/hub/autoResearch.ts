@@ -9,6 +9,7 @@ import { getDb } from "../db/index";
 import { createAgentRun } from "./agents";
 import { selectDiversePassages, selectDiversePassagesAcrossProjects } from "./insightEngine";
 import { buildDomainOutline, buildSemanticBranchNodes } from "./autoResearchTemplates";
+import { createCoverageLedger } from "./coverageLedger";
 
 function topicTokens(topic: string): string[] {
   return topic
@@ -157,6 +158,37 @@ export async function startAutoResearchRun(input: unknown) {
 
   const finalOutline = [...selected, ...appendedCustom];
   const goal = `Auto research run: ${parsed.topic}. Outline-first coverage execution with ${finalOutline.length} selected branches.`;
+  const maxProviderCalls = parsed.preset === "quick" ? 8 : parsed.preset === "medium" ? 14 : 24;
+  // Coverage Ledger attempts are provider diagnostics. One source-discovery query
+  // can atomically report several provider attempts, so the final batch may exceed
+  // this ceiling; the scheduler records that batch, then stops before another call.
+  const maximumProviderAttempts = maxProviderCalls;
+  const maximumAcquisitionAttempts = Math.min(maxProviderCalls, Math.max(1, parsed.advanced.breadth));
+  const coverageLedger = createCoverageLedger({
+    declaredSourceUniverses: [
+      { id: "web", sourceClass: "web", sourceIds: [] },
+      { id: "academic", sourceClass: "academic", sourceIds: [] }
+    ],
+    queryFamilies: finalOutline.map((node) => ({ id: node.id, label: node.label })),
+    maximumAttempts: maximumProviderAttempts,
+    citationSnowballRequired: parsed.autonomyLevel === "full" && parsed.advanced.sourceMode !== "internal_only"
+  });
+  const externalDiscoveryPlan = {
+    status: parsed.advanced.sourceMode === "internal_only"
+      ? "not_requested"
+      : parsed.autonomyLevel === "full" ? "ready" : "proposed_not_attempted",
+    providerClasses: ["web", "academic"],
+    budgetUnit: "provider_attempt",
+    maximumProviderAttempts,
+    atomicBatchOverrunPolicy: "record_batch_then_stop",
+    maximumRefinementQueries: parsed.advanced.breadth,
+    acquisitionBudgetUnit: "url_candidate_attempt",
+    maximumAcquisitionAttempts,
+    acquisitionStatus: parsed.advanced.sourceMode === "internal_only"
+      ? "not_requested"
+      : parsed.autonomyLevel === "full" ? "ready" : "proposed_not_attempted",
+    queryFamilyIds: finalOutline.map((node) => node.id)
+  };
 
   const run = await createAgentRun({
     projectId: parsed.projectId,
@@ -177,8 +209,15 @@ export async function startAutoResearchRun(input: unknown) {
       nodeNotes: parsed.nodeNotes,
       advanced: parsed.advanced,
       maxSteps: parsed.preset === "quick" ? 4 : parsed.preset === "medium" ? 6 : 10,
-      maxProviderCalls: parsed.preset === "quick" ? 8 : parsed.preset === "medium" ? 14 : 24,
-      requireApprovalForExternalSearch: parsed.autonomyLevel !== "full"
+      maxProviderCalls,
+      maxAcquisitionAttempts: maximumAcquisitionAttempts,
+      requireApprovalForExternalSearch: parsed.autonomyLevel !== "full",
+      // Full autonomy plus a non-internal source mode is the explicit run-level
+      // authorization. The project egress policy is still enforced at runtime.
+      externalEgressApproved: parsed.autonomyLevel === "full" && parsed.advanced.sourceMode !== "internal_only",
+      coverageLedger,
+      externalDiscoveryPlan,
+      externalDiscoveryCandidates: []
     }
   });
 

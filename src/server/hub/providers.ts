@@ -161,6 +161,19 @@ export function engineCapabilities(): EngineCapabilityRegistry {
         inputKinds: ["question", "passages"],
         outputKinds: ["answer_markdown"],
         policyRequired: true
+      },
+      {
+        id: "verification.gemini.independent.v1",
+        kind: "generation",
+        providerId: "gemini",
+        displayName: "Isolated Claim verification",
+        configured: Boolean(providerEnv.geminiApiKey),
+        localOnly: false,
+        sendsSourceText: true,
+        destinationHost: "generativelanguage.googleapis.com",
+        inputKinds: ["exact_claim", "locked_passages"],
+        outputKinds: ["verification_decision"],
+        policyRequired: true
       }
     ]
   };
@@ -395,6 +408,7 @@ const DEFAULT_PROVIDER_SETTINGS: Array<{
   { providerId: "cryptoTracer", capabilityId: "discovery.locator_external.crypto_tracer.v1", enabled: false, settings: { riskLabel: "high" } },
   { providerId: "gemini", capabilityId: "generation.gemini.selection_explain.v1", enabled: true, settings: { riskLabel: "medium" } },
   { providerId: "gemini", capabilityId: "generation.gemini.source_chat.v1", enabled: true, settings: { riskLabel: "medium" } },
+  { providerId: "gemini", capabilityId: "verification.gemini.independent.v1", enabled: true, settings: { riskLabel: "high" } },
   { providerId: "gemini", capabilityId: "generation.gemini.artifact_builder.v1", enabled: true, settings: { riskLabel: "medium" } },
   { providerId: "gemini", capabilityId: "generation.gemini.audio_script.v1", enabled: true, settings: { riskLabel: "medium" } },
   { providerId: "elevenlabs", capabilityId: "tts.elevenlabs.audio_overview_mp3.v1", enabled: true, settings: { riskLabel: "medium" } },

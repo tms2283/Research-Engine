@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, Bot, Columns3, Database, FileOutput, GraduationCap, Highlighter, Lightbulb, MousePointer2, Network, Plus, Scale, Settings, Sparkles, StickyNote, Search, FlaskConical, ChevronDown } from "lucide-react";
 import { Project } from "../../shared/types";
-import { formatProjectLabel } from "../utils/projectLabels";
+import { formatProjectLabel, isPopInboxProject } from "../utils/projectLabels";
 
 export type Surface = "concierge" | "notebook" | "search" | "reader" | "graph" | "outputs" | "insights" | "agents" | "auto-research" | "evidence" | "learning" | "canvas" | "settings";
 
@@ -179,16 +179,18 @@ export function Header({
           </button>
         )}
         <select
-          className="project-picker"
+          className={`project-picker${isPopInboxProject(projects.find((p) => p.id === activeProjectId)) ? " project-picker-pop" : ""}`}
           value={activeProjectId}
           onChange={(event) => void onProject(event.target.value)}
           aria-label="Active project"
           disabled={!projects.length}
         >
           {!activeProjectId && <option value="">Select a project…</option>}
-          {projects.map((project) => (
-            <option key={project.id} value={project.id}>{formatProjectLabel(project)}</option>
-          ))}
+          {[...projects]
+            .sort((a, b) => Number(isPopInboxProject(b)) - Number(isPopInboxProject(a)))
+            .map((project) => (
+              <option key={project.id} value={project.id}>{formatProjectLabel(project)}</option>
+            ))}
         </select>
       </div>
     </header>

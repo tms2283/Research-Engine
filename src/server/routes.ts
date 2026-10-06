@@ -9,6 +9,60 @@ import { orchestrateConcierge } from "./hub/concierge";
 import { acquireViaBroker, probeAcquisitionBroker } from "./hub/acquisitionBroker";
 import { computeGraphNetworkMetrics } from "./hub/graphMetrics";
 import { listGraphNodes, listGraphEdges } from "./hub/graph";
+import { buildUnderstandingMeter } from "./hub/understandingMeter";
+import { buildExtractionTable } from "./hub/extractionTable";
+import { getAgentCapabilities, getAgentToolSchemas } from "./hub/agentCapabilities";
+import { buildAgentContext } from "./hub/agentContext";
+import { buildInstrumentReading } from "./hub/instrument";
+import { verifyDraft } from "./hub/verifyDraft";
+import {
+  listResearchLines,
+  createResearchLine,
+  updateResearchLine,
+  getResearchLine,
+  pinToResearchLine,
+  addResearchLineNode,
+  researchLineViewSchema
+} from "./hub/researchLines";
+import { buildAgentOpenApi } from "./hub/agentOpenApi";
+import { closeStructuralGap } from "./hub/gapClose";
+import { exportMemoryLogShaped } from "./hub/memoryExport";
+import { cancelAgentJob, enqueueAcquisitionJob, getAgentJob, listProjectAgentJobs } from "./hub/agentJobs";
+import { captureFromPop, saveSelectionToVault } from "./hub/popCapture";
+import { exportBreakthroughRunArtifact, listThinkingMethods, runBreakthroughMode } from "./hub/thinking";
+import { listMethodRuns, getMethodRun } from "./hub/thinking/methodRunLedger";
+import { runScientificMethod } from "./hub/scientificMethodRunner";
+import { submitIndependentVerification } from "./hub/independentVerificationRunner";
+import { orchestrateIndependentVerification } from "./hub/independentVerificationOrchestrator";
+import {
+  createForecastShadow,
+  getForecastCalibration,
+  listForecastShadows,
+  resolveForecastShadow,
+  voidForecastShadow
+} from "./hub/forecastService";
+import { ablateMethodRun, replayMethodRun } from "./hub/methodRunReplay";
+import { ablateMethodRunSchema, replayMethodRunSchema } from "../shared/contracts";
+import { evaluateBioAsqRetrievalSchema, evaluateComparativeResearchFixtureSchema, evaluateExternalComparativeCapturesSchema, runScholarBioAsqSampleSchema, runScholarGoldCorpusBenchmarkSchema } from "../shared/contracts";
+import { evaluateComparativeResearchBenchmark } from "./evals/comparativeResearchBenchmark";
+import { createComparativeResearchFixtureManifest } from "./evals/comparativeResearchFixtures";
+import { runScholarGoldCorpusBenchmark } from "./evals/scholarGoldCorpusBenchmark";
+import {
+  createExternalComparativeCapturePack,
+  toComparativeSystemRun,
+  type ExternalComparativeCapture
+} from "./evals/externalComparativeCapture";
+import { evaluateBioAsqRetrieval, runScholarBioAsqRetrievalSample } from "./evals/bioAsqRetrievalBenchmark";
+import {
+  createEpistemicObject,
+  getEpistemicObject,
+  listEpistemicObjects,
+  proposeEpistemicTransition,
+  getEpistemicObjectTimeline,
+  exportEpistemicObjectBundle,
+  importEpistemicObjectBundle,
+  getEpistemicObjectAblation
+} from "./hub/epistemicObjects";
 import {
 
   chatSources,
@@ -300,6 +354,131 @@ apiRouter.delete("/projects/:projectId/watchlists/:id", (req, res) => asyncRoute
 apiRouter.post("/projects/:projectId/watchlists/:id/run", (req, res) => asyncRoute(async () => runWatchlist(req.params.projectId, req.params.id), res));
 
 apiRouter.get("/synthesis/frameworks", (_req, res) => asyncRoute(async () => listSynthesisFrameworks(), res));
+apiRouter.get("/thinking/methods", (req, res) =>
+  asyncRoute(async () => listThinkingMethods({
+    kind: typeof req.query.kind === "string" ? req.query.kind : undefined,
+    category: typeof req.query.category === "string" ? req.query.category : undefined
+  }), res)
+);
+apiRouter.get("/evals/research/comparative/manifest", (_req, res) =>
+  asyncRoute(async () => createComparativeResearchFixtureManifest(), res)
+);
+apiRouter.post("/evals/research/comparative/run", (req, res) =>
+  asyncRoute(async () => {
+    const parsed = evaluateComparativeResearchFixtureSchema.parse(req.body);
+    return evaluateComparativeResearchBenchmark(createComparativeResearchFixtureManifest(), parsed.runs);
+  }, res)
+);
+apiRouter.post("/evals/research/scholar-gold/run", (req, res) =>
+  asyncRoute(async () => {
+    const parsed = runScholarGoldCorpusBenchmarkSchema.parse(req.body);
+    return runScholarGoldCorpusBenchmark(parsed.mutation ?? null);
+  }, res)
+);
+apiRouter.get("/evals/research/external-capture/pack", (_req, res) =>
+  asyncRoute(async () => createExternalComparativeCapturePack(), res)
+);
+apiRouter.post("/evals/research/external-capture/evaluate", (req, res) =>
+  asyncRoute(async () => {
+    const parsed = evaluateExternalComparativeCapturesSchema.parse(req.body);
+    const pack = createExternalComparativeCapturePack();
+    const captures = parsed.captures.map((capture) =>
+      toComparativeSystemRun(capture as ExternalComparativeCapture, pack)
+    );
+    return {
+      verificationStatus: "observer_attested_not_independently_verified",
+      captures,
+      report: evaluateComparativeResearchBenchmark(
+        createComparativeResearchFixtureManifest(),
+        captures.map((capture) => capture.run)
+      )
+    };
+  }, res)
+);
+apiRouter.post("/evals/research/bioasq/retrieval/evaluate", (req, res) =>
+  asyncRoute(async () => {
+    const parsed = evaluateBioAsqRetrievalSchema.parse(req.body);
+    return evaluateBioAsqRetrieval(parsed.dataset, parsed.runs);
+  }, res)
+);
+apiRouter.post("/evals/research/bioasq/retrieval/run-scholar-sample", (req, res) =>
+  asyncRoute(async () => {
+    const parsed = runScholarBioAsqSampleSchema.parse(req.body);
+    return runScholarBioAsqRetrievalSample(parsed.dataset, {
+      maxQuestions: parsed.maxQuestions,
+      publicationDateEnd: parsed.publicationDateEnd
+    });
+  }, res)
+);
+apiRouter.post("/projects/:id/thinking/breakthrough", (req, res) =>
+  asyncRoute(async () => runBreakthroughMode({ ...req.body, projectId: req.params.id }), res)
+);
+apiRouter.post("/projects/:id/thinking/scientific", (req, res) =>
+  asyncRoute(async () => runScientificMethod({ ...req.body, projectId: req.params.id }), res)
+);
+apiRouter.post("/projects/:id/verification/independent", (req, res) =>
+  asyncRoute(async () => submitIndependentVerification({ ...req.body, projectId: req.params.id }), res)
+);
+apiRouter.post("/projects/:id/verification/independent/run", (req, res) =>
+  asyncRoute(async () => orchestrateIndependentVerification({ ...req.body, projectId: req.params.id }), res)
+);
+apiRouter.get("/projects/:id/forecasts", (req, res) =>
+  asyncRoute(async () => listForecastShadows(
+    req.params.id,
+    typeof req.query.epistemicObjectId === "string" ? req.query.epistemicObjectId : undefined
+  ), res)
+);
+apiRouter.post("/projects/:id/forecasts", (req, res) =>
+  asyncRoute(async () => createForecastShadow({ ...req.body, projectId: req.params.id }), res)
+);
+apiRouter.post("/projects/:id/forecasts/:forecastId/resolve", (req, res) =>
+  asyncRoute(async () => resolveForecastShadow({
+    ...req.body,
+    projectId: req.params.id,
+    forecastId: req.params.forecastId
+  }), res)
+);
+apiRouter.post("/projects/:id/forecasts/:forecastId/void", (req, res) =>
+  asyncRoute(async () => voidForecastShadow({
+    ...req.body,
+    projectId: req.params.id,
+    forecastId: req.params.forecastId
+  }), res)
+);
+apiRouter.get("/projects/:id/forecasts/calibration", (req, res) =>
+  asyncRoute(async () => getForecastCalibration(
+    req.params.id,
+    typeof req.query.binCount === "string" ? Number(req.query.binCount) : 10
+  ), res)
+);
+apiRouter.get("/projects/:id/thinking/runs", (req, res) =>
+  asyncRoute(async () => ({ runs: listMethodRuns(req.params.id) }), res)
+);
+apiRouter.get("/thinking/runs/:runId", (req, res) =>
+  asyncRoute(async () => ({ run: getMethodRun(req.params.runId) }), res)
+);
+apiRouter.post("/projects/:id/thinking/runs/:runId/replay", (req, res) =>
+  asyncRoute(async () => {
+    const parsed = replayMethodRunSchema.parse({ projectId: req.params.id, runId: req.params.runId });
+    const run = getMethodRun(parsed.runId);
+    if (run.projectId !== parsed.projectId) throw new Error("MethodRun does not belong to this project.");
+    return replayMethodRun(parsed.runId);
+  }, res)
+);
+apiRouter.post("/projects/:id/thinking/runs/:runId/ablate", (req, res) =>
+  asyncRoute(async () => {
+    const parsed = ablateMethodRunSchema.parse({ ...req.body, projectId: req.params.id, runId: req.params.runId });
+    const run = getMethodRun(parsed.runId);
+    if (run.projectId !== parsed.projectId) throw new Error("MethodRun does not belong to this project.");
+    return ablateMethodRun(parsed.runId, parsed.componentIds, parsed.metrics, {
+      budget: parsed.budget,
+      design: parsed.design
+    });
+  }, res)
+);
+apiRouter.post("/thinking/runs/:runId/export-artifact", (req, res) =>
+  asyncRoute(async () => exportBreakthroughRunArtifact(req.params.runId), res)
+);
 apiRouter.post("/projects/:id/insights", (req, res) => asyncRoute(async () => runInsightSynthesis({ ...req.body, projectId: req.params.id }), res));
 apiRouter.get("/projects/:id/insights/history", (req, res) => asyncRoute(async () => listInsightHistory(req.params.id), res));
 apiRouter.get("/insights/:insightId", (req, res) => asyncRoute(async () => getInsightReport(req.params.insightId), res));
@@ -313,6 +492,7 @@ apiRouter.post("/projects/:id/ask", (req, res) => asyncRoute(async () => chatSou
 apiRouter.post("/projects/:id/concierge", (req, res) => asyncRoute(async () => orchestrateConcierge({ ...req.body, projectId: req.params.id }), res));
 apiRouter.get("/integrations/acquisition/health", (_req, res) => asyncRoute(async () => probeAcquisitionBroker(), res));
 apiRouter.post("/projects/:id/acquisition", (req, res) => asyncRoute(async () => acquireViaBroker({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/projects/:id/acquisition/jobs", (req, res) => asyncRoute(async () => enqueueAcquisitionJob({ ...req.body, projectId: req.params.id }), res));
 apiRouter.get("/projects/:id/graph/metrics", (req, res) => asyncRoute(async () => {
   const nodes = listGraphNodes(req.params.id).map((node) => ({ id: node.id, label: node.label, kind: node.kind }));
   const edges = listGraphEdges(req.params.id).map((edge) => ({
@@ -337,32 +517,22 @@ apiRouter.post("/define", (req, res) => asyncRoute(async () => defineTerm(req.bo
 apiRouter.post("/explain", (req, res) => asyncRoute(async () => explainSelection(req.body), res));
 apiRouter.post("/humanize", (req, res) => asyncRoute(async () => humanizeText(req.body), res));
 apiRouter.post("/detect", (req, res) => asyncRoute(async () => detectAiText(req.body), res));
-apiRouter.post("/vault/save-selection", (req, res) => asyncRoute(async () => {
-  // For best modularity: create a selection in Scholar (or forward to OmniDL). Here we create a lightweight record.
-  const { text, url, projectId } = req.body;
-  if (projectId) {
-    return createSelection({ projectId, selectedText: text, documentId: "inpage", charStart: 0, charEnd: (text||"").length });
-  }
-  return { saved: true, note: "Selection received (provide projectId for full Scholar storage)" };
-}, res));
+apiRouter.post("/vault/save-selection", (req, res) => asyncRoute(async () => saveSelectionToVault(req.body || {}), res));
 apiRouter.post("/vault/seed-bank", (req, res) => asyncRoute(async () => {
   const { topic, url } = req.body;
   // Simple seed bank entry (can be enhanced to use central or Scholar SeedBank model later)
   return { added: true, topic, url, note: "Added to research seeds (Scholar can expand this into a project)" };
 }, res));
+/** POP OS/web capture → Scholar notebook (source + selection + note). */
+apiRouter.post("/pop/capture", (req, res) => asyncRoute(async () => captureFromPop(req.body || {}), res));
 
 const aisRouter = Router();
 aisRouter.post("/define", (req, res) => asyncRoute(async () => defineTerm(req.body), res));
 aisRouter.post("/explain", (req, res) => asyncRoute(async () => explainSelection(req.body), res));
 aisRouter.post("/humanize", (req, res) => asyncRoute(async () => humanizeText(req.body), res));
 aisRouter.post("/detect", (req, res) => asyncRoute(async () => detectAiText(req.body), res));
-aisRouter.post("/vault/save-selection", (req, res) => asyncRoute(async () => {
-  const { text, url, projectId } = req.body;
-  if (projectId) {
-    return createSelection({ projectId, selectedText: text, documentId: "inpage", charStart: 0, charEnd: (text||"").length });
-  }
-  return { saved: true, note: "Selection received (provide projectId for full Scholar storage)" };
-}, res));
+aisRouter.post("/vault/save-selection", (req, res) => asyncRoute(async () => saveSelectionToVault(req.body || {}), res));
+aisRouter.post("/pop/capture", (req, res) => asyncRoute(async () => captureFromPop(req.body || {}), res));
 aisRouter.post("/vault/seed-bank", (req, res) => asyncRoute(async () => {
   const { topic, url } = req.body;
   return { added: true, topic, url, note: "Added to research seeds (Scholar can expand this into a project)" };
@@ -428,6 +598,43 @@ apiRouter.get("/projects/:id/learning/flashcards/due", (req, res) => asyncRoute(
 apiRouter.get("/projects/:id/learning/flashcards/schedule", (req, res) => asyncRoute(async () => getProjectFlashcardSchedule(req.params.id), res));
 apiRouter.post("/projects/:id/learning/flashcards/import", (req, res) => asyncRoute(async () => importProjectFlashcards(req.params.id, req.body), res));
 apiRouter.post("/learning/flashcards/:id/review", (req, res) => asyncRoute(async () => reviewProjectFlashcard(req.params.id, reviewFlashcardSchema.parse(req.body)), res));
+apiRouter.get("/projects/:id/learning/understanding", (req, res) => asyncRoute(async () => buildUnderstandingMeter(req.params.id), res));
+apiRouter.post("/projects/:id/extraction-table", (req, res) => asyncRoute(async () => buildExtractionTable({ ...req.body, projectId: req.params.id }), res));
+
+// Agent substrate + Research Lines
+apiRouter.get("/agent/capabilities", (_req, res) => asyncRoute(async () => getAgentCapabilities(), res));
+apiRouter.get("/agent/tools", (_req, res) => asyncRoute(async () => getAgentToolSchemas(), res));
+apiRouter.get("/agent/openapi.json", (_req, res) => asyncRoute(async () => buildAgentOpenApi(), res));
+apiRouter.get("/projects/:id/agent-context", (req, res) => asyncRoute(async () => buildAgentContext(req.params.id), res));
+apiRouter.get("/projects/:id/instrument", (req, res) => asyncRoute(async () => buildInstrumentReading(req.params.id), res));
+apiRouter.post("/projects/:id/verify-draft", (req, res) => asyncRoute(async () => verifyDraft({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/projects/:id/gap-close", (req, res) => asyncRoute(async () => closeStructuralGap({ ...req.body, projectId: req.params.id }), res));
+apiRouter.get("/projects/:id/memory-export", (req, res) => asyncRoute(async () => {
+  const limit = typeof req.query.limit === "string" ? Number(req.query.limit) : 100;
+  return exportMemoryLogShaped(req.params.id, Number.isFinite(limit) ? limit : 100);
+}, res));
+apiRouter.get("/projects/:id/agent/jobs", (req, res) => asyncRoute(async () => listProjectAgentJobs(req.params.id), res));
+apiRouter.get("/agent/jobs/:kind/:id", (req, res) => asyncRoute(async () => getAgentJob(req.params.kind, req.params.id), res));
+apiRouter.post("/agent/jobs/:kind/:id/cancel", (req, res) => asyncRoute(async () => cancelAgentJob(req.params.kind, req.params.id), res));
+apiRouter.get("/projects/:id/research-lines", (req, res) => asyncRoute(async () => listResearchLines(req.params.id), res));
+apiRouter.post("/projects/:id/research-lines", (req, res) => asyncRoute(async () => createResearchLine({ ...req.body, projectId: req.params.id }), res));
+apiRouter.get("/research-lines/:lineId", (req, res) => asyncRoute(async () => {
+  const view = researchLineViewSchema.catch("full").parse(req.query.view ?? "full");
+  return getResearchLine(req.params.lineId, view);
+}, res));
+apiRouter.patch("/research-lines/:lineId", (req, res) => asyncRoute(async () => updateResearchLine(req.params.lineId, req.body), res));
+apiRouter.post("/research-lines/:lineId/pins", (req, res) => asyncRoute(async () => pinToResearchLine(req.params.lineId, req.body), res));
+apiRouter.post("/research-lines/:lineId/nodes", (req, res) => asyncRoute(async () => addResearchLineNode(req.params.lineId, req.body), res));
+
+// Epistemic Objects (Claims)
+apiRouter.get("/projects/:id/epistemic-objects", (req, res) => asyncRoute(async () => listEpistemicObjects(req.params.id), res));
+apiRouter.post("/projects/:id/epistemic-objects", (req, res) => asyncRoute(async () => createEpistemicObject({ ...req.body, projectId: req.params.id }), res));
+apiRouter.get("/epistemic-objects/:eoId", (req, res) => asyncRoute(async () => getEpistemicObject(req.params.eoId), res));
+apiRouter.post("/epistemic-objects/:eoId/transitions", (req, res) => asyncRoute(async () => proposeEpistemicTransition(req.params.eoId, req.body), res));
+apiRouter.get("/epistemic-objects/:eoId/timeline", (req, res) => asyncRoute(async () => getEpistemicObjectTimeline(req.params.eoId), res));
+apiRouter.get("/epistemic-objects/:eoId/export", (req, res) => asyncRoute(async () => exportEpistemicObjectBundle(req.params.eoId), res));
+apiRouter.get("/epistemic-objects/:eoId/ablation", (req, res) => asyncRoute(async () => getEpistemicObjectAblation(req.params.eoId), res));
+apiRouter.post("/projects/:id/epistemic-objects/import", (req, res) => asyncRoute(async () => importEpistemicObjectBundle(req.params.id, req.body), res));
 
 // Plugins
 apiRouter.get("/plugins", (_req, res) => asyncRoute(async () => ({ plugins: [] }), res));
@@ -442,5 +649,3 @@ apiRouter.post("/vault/report-article", (req, res) => asyncRoute(async () => {
 }, res));
 
 export { apiRouter };
-
-

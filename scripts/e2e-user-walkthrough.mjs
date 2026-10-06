@@ -7,10 +7,11 @@ const apiUrl = (() => {
 })();
 
 const surfaceExpectations = {
+  concierge: /Concierge/i,
   notebook: /Project|Research Command Center|Demo:/i,
   search: /Search & Locate/i,
   "auto-research": /Outline-first topic runs/i,
-  insights: /Breakthrough Synthesis/i,
+  insights: /Breakthrough (Synthesis|Workbench)/i,
   reader: /No document open|./,
   outputs: /Artifacts & Exports/i,
   evidence: /Claims, Sources, Coverage/i,
@@ -30,6 +31,7 @@ function log(status, area, detail) {
 }
 
 const primarySurfaceLabels = {
+  concierge: "Concierge",
   notebook: "Notebook",
   search: "Search",
   "auto-research": "Auto Research",
@@ -73,7 +75,7 @@ async function navigateToSurface(page, surface) {
     }
   }
   await page.waitForSelector(
-    ".surface-toolbar h1, .center-surface h1, .canvas-surface h1, .settings-surface h1",
+    ".surface-toolbar h1, .center-surface h1, .canvas-surface h1, .settings-surface h1, .concierge-header h1",
     { timeout: 10000 }
   ).catch(() => {});
 }
@@ -172,10 +174,10 @@ async function main() {
       await navigateToSurface(page, surface);
       if (surface === "reader") await page.waitForTimeout(2500);
       await page.waitForTimeout(surface === "canvas" || surface === "settings" || surface === "graph" ? 3500 : 1200);
-      const h1 = (await page.locator(".surface-toolbar h1, .center-surface h1, .canvas-surface h1, .canvas-surface h2, .settings-surface h1").first().textContent().catch(() => ""))?.trim() ?? "";
+      const h1 = (await page.locator(".surface-toolbar h1, .center-surface h1, .canvas-surface h1, .canvas-surface h2, .settings-surface h1, .concierge-header h1").first().textContent().catch(() => ""))?.trim() ?? "";
       const toolbar = (await page.locator(".canvas-toolbar, .surface-toolbar").first().textContent().catch(() => ""))?.trim() ?? "";
       const label = h1 || toolbar.slice(0, 60);
-      const headingTop = await page.locator(".surface-toolbar h1, .center-surface h1, .canvas-surface h1, .settings-surface h1")
+      const headingTop = await page.locator(".surface-toolbar h1, .center-surface h1, .canvas-surface h1, .settings-surface h1, .concierge-header h1")
         .first()
         .evaluate((element) => element.getBoundingClientRect().top)
         .catch(() => -1);
@@ -220,6 +222,15 @@ async function main() {
 
     const demoName = await ensureDemoProject(page);
     log(demoName ? "PASS" : "FAIL", "Demo project for search", demoName || "none");
+
+    await navigateToSurface(page, "concierge");
+    await page.getByLabel("Ask the Concierge").fill("Show me the graph");
+    await page.getByRole("button", { name: /Submit Concierge request/i }).click();
+    await page.waitForTimeout(2500);
+    const graphHeading = (await page.locator(".surface-toolbar h1, .concierge-header h1").first().textContent().catch(() => ""))?.trim() ?? "";
+    const hashAfterNav = await page.evaluate(() => window.location.hash);
+    const conciergeNavOk = /Graph|Research/i.test(graphHeading) || hashAfterNav.includes("graph");
+    log(conciergeNavOk ? "PASS" : "WARN", "Concierge navigate", graphHeading || hashAfterNav);
 
     await page.evaluate(() => {
       window.location.hash = "search";

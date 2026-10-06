@@ -362,6 +362,17 @@ export interface SearchResult {
   content: string;
   score: number;
   reason: "lexical" | "vector" | "graph" | "hybrid";
+  sourceQuality?: {
+    trustLabel: TrustLabel;
+    publicationStage: string;
+    evidenceClass: string;
+    studyDesign: string;
+    retractionStatus: string;
+    riskOfBias: string;
+    usability: string;
+    retrievalWeight: number;
+    warnings: string[];
+  };
 }
 
 export interface RetrievalConfig {
@@ -383,7 +394,11 @@ export interface GroundingReport {
   isGrounded: boolean;
   totalCitations: number;
   invalidCitations: number[];
-  unsupportedClaims: Array<{ claim: string; citationIndex: number }>;
+  unsupportedClaims: Array<{
+    claim: string;
+    citationIndex: number;
+    reason?: "contradiction" | "insufficient-overlap" | "semantic-contradiction" | "semantic-insufficient" | "verifier-unavailable";
+  }>;
   score: number;
   warnings?: string[];
 }
@@ -557,6 +572,20 @@ export interface DiscoveryResult {
   content?: string;
   sourceId: string;
   sourceName?: string;
+  /** Stable biomedical record identity when an academic adapter supplies it. */
+  pmid?: string;
+  /** Original provider-local metadata score; registry score is normalized separately. */
+  providerScore?: number;
+  /** Metadata-query provenance for bounded academic adapters. */
+  queryProvenance?: {
+    providerId: string;
+    endpoint: string;
+    query: string;
+    pageCount: number;
+    cursorsVisited: string[];
+    resultBudget: number;
+    metadataOnly: true;
+  };
   dedupeKey?: string;
   score: number;
   redundancyCount?: number;
@@ -719,7 +748,7 @@ export type VisualSpecDefinitionsPayload = { registryVersion: number; visualSpec
 export interface DiscoveryProviderDiagnostic {
   sourceId: string;
   sourceName: string;
-  status: "succeeded" | "failed" | "empty";
+  status: "succeeded" | "failed" | "empty" | "inaccessible" | "rate_limited";
   resultCount: number;
   error?: string;
 }
@@ -799,6 +828,13 @@ export interface ConciergeTurn {
   outlineCoverage?: Record<string, number>;
   insightReportId?: string;
   escalation?: { prompt: string; topic: string };
+  researchLineId?: string;
+  epistemicObjectId?: string;
+  lineDelta?: {
+    eventsLogged: number;
+    pinsAdded: number;
+    nodesAdded: number;
+  };
   createdAt: string;
 }
 

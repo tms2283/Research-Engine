@@ -34,6 +34,7 @@ These are **contracts**, not dependencies on Track B:
 |---------|------|----------|
 | **OmniDL** | Capture/bypass for restricted URLs | `captureViaOmniDL`, locator `recommendedHandler: "omni_dl"` |
 | **Extension** | In-page UI | `/api/ais/*` on port 8787 |
+| **POP** | OS/web capture of selections | `POST /api/pop/capture`, vault `save-selection` — Scholar stores notes/sources; POP does not replace the Scholar GUI |
 
 Do **not** add direct fetch for paywalled content in Scholar. Route through OmniDL.
 

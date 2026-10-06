@@ -1,14 +1,162 @@
 # Research Workbench v2 — HANDOFF
 
+## Compact resume — pre-work snapshot (2026-10-06)
 
+Leave this section intact. It records the tree before Season 1 edits.
 
-**Last updated:** 2026-07-29  
+Canonical code is `L:\AIS\schmoco-research-engine\v2`. The Instrument is already in the tree: the same next move for the person and the agent, and the search is never complete. The last suite was 109 files / 546 tests. The browser was not walked. HEAD was still `5b179d9` (2026-07-29) with August Claim/Concierge/epistemic work and the Instrument uncommitted. Season 1 items 1–6 were still open, including live `unrestricted` and the detector routes.
+
+**Last updated:** 2026-08-13
 
 **Workspace:** `L:\AIS\schmoco-research-engine\v2`  
 
 **Scope:** Track A only — see `docs/TRACK_A_BOUNDARY.md`  
 
 **Integration hooks:** `docs/ECOSYSTEM_REFERENCE.md`
+
+## 2026-08-13 — Tier B Epistemic Objects shipped
+
+**Implemented on Claims:**
+- Schema migration **v11** `epistemic_object_events` (timeline for unbound Claims too)
+- Timeline API with before/after diffs (`GET /epistemic-objects/:id/timeline`)
+- Export/import bundle `epistemic_object.bundle.v1`
+- Heuristic ablation view (`GET …/ablation`)
+- Concierge `epistemicObjectId` — resolves bound Research Line + logs `concierge_turn` on Claim timeline
+- Agent tools: timeline / export / ablate
+- UI: Concierge “Work on Claim”; Agents Timeline/Ablation/Export; Insight ablation entry
+
+**Verified:** see session test run (lint + full vitest).
+
+**Next (Tier C):** federation hooks, WEAVER page parity, cross-project EO links
+
+## 2026-08-13 — Tier A Epistemic Objects (Claims) shipped
+
+**Design:** `docs/superpowers/specs/2026-08-13-epistemic-object-breakthrough-design.md`
+
+**Implemented:**
+- Schema migration **v10** `epistemic_objects` + `research_lines.epistemic_object_id`
+- Hub: `epistemicObjects.ts` — create (methodRun **or** explicit speculative), upsert-from-breakthrough, bind line, propose transitions (refuse ungrounded thesis)
+- Breakthrough Mode mints/updates EO; MethodRun `outputs.epistemicObjectId`
+- Agent tools: `list/create/get_epistemic_object`, `epistemic_object_propose`
+- Routes under `/api/projects/:id/epistemic-objects` + `/api/epistemic-objects/:eoId[/transitions]`
+- UI: Claim chip on Agents Research Lines + Insight Breakthrough report
+- Agent context includes `epistemicObjects` + recommend minting Claim when library ≥2 sources
+
+**Next (Tier B):** EO timeline/diff, Concierge “work on Claim”, export EO bundle, ablation view
+
+## 2026-08-13 — APEX-EVAL breakthrough: Epistemic Object (EO)
+
+**North-star design:** `docs/superpowers/specs/2026-08-13-epistemic-object-breakthrough-design.md` — Tier A **implemented** (see above).
+
+- Skills: `/EVAL` v4 + `/APEX-EVAL` under `.cursor` / `.agents` / `.claude` skills.
+
+## 2026-08-02 — POP capture → Scholar notebook (S0–S4)
+
+**Correction:** There is no separate “Studio” product home. Scholar is the dashboard/notepad; POP (`X:\PROJECTS\Projects\POP_APP`) is OS/web capture only.
+
+- **API:** `POST /api/pop/capture` (`verb`: save|extract|note|explain) → project **POP Inbox**; Explain pins Research Line **POP Captures**
+- **UI:** Notebook “Recent captures”; project picker / welcome highlight; `?project=` deep-link
+- **POP host:** tray default (`python -m os_surface.tray_host`); Explorer file verbs via `scripts/install_pop_context_menu.ps1`
+- **Verified:** `popCapture.test.ts` + `projectLabels.test.ts` PASS; `npm run lint` PASS
+
+---
+
+## 2026-08-01 — Naming fix + async acquisition jobs
+
+- Relabeled mistaken “Clarity” references: that name belongs to a mental-health app. The unrelated Electron roundtable product is **subscription cockpit** (out of Scholar scope).
+- **Implemented:** async OmniDL capture via `POST /projects/:id/acquisition/jobs` → background `acquisition_capture` job with poll/cancel through `/agent/jobs/acquisition_capture/:id`.
+- **Judgment on remaining deferred items:** skip full WebSocket Cockpit, POP port, subscription cockpit, and CECA adapters for now — wrong boundary or blocked on external HTTP. Research Lines glass-box + agent jobs cover the Scholar need.
+
+---
+
+## 2026-08-01 — Agent substrate P1/P2 completion
+
+Finished the recommended next cut from the agent-substrate design:
+
+- **Concierge ↔ Research Line:** `researchLineId` + pin related passages; glass-box `concierge_turn` events; UI line selector
+- **Glass-box log** on Agents → Research Lines panel
+- **OpenAPI:** `GET /api/agent/openapi.json` + `npm run agent:openapi`
+- **MCP bridge:** `npm run mcp:scholar` (`scripts/scholar-mcp.mjs`) over `/agent/tools`
+- **Jobs:** `GET/POST /api/agent/jobs/:kind/:id[/cancel]` + project job list
+- **Tools:** `gap-close`, understanding meter, MemoryLog-shaped export, cross-project `linkedProjectIds`
+
+**Still deferred (honest):** full WebSocket Cockpit/traces, POP web overlay, subscription cockpit (separate product — not Clarity), CECA adapters.
+
+### Verified evidence
+
+| Check | Result |
+|---|---|
+| `npm run lint` | PASS |
+| `npm test` | **292/292 PASS** |
+| `npm run build` | PASS |
+
+---
+
+## 2026-08-01 — Agent substrate + Research Lines (P0)
+
+Critical synthesis of POP + Agent Cockpit ideas into Scholar Track A (not a port of either app).
+
+**Design:** `docs/superpowers/specs/2026-08-01-agent-substrate-research-lines-design.md`
+
+**Shipped P0:**
+- Agent discovery: `GET /agent/capabilities`, `GET /agent/tools` (Zod→JSON Schema)
+- `GET /projects/:id/agent-context` compact briefing
+- `POST /projects/:id/verify-draft` (ship|revise|refuse) with idempotency
+- **Research Lines**: durable working set with pins (anchor health bound|missing), nodes (outline/todo/gap/…), events log, views (`pins|outline|todos|gaps|log|compact|full`), `clientOpId` idempotency, budget envelope on lines
+- Agents surface: Research Lines panel (create, select, todos, pin/gap counts)
+- Schema migration **v8**
+
+**Explicitly not done in P0 (later shipped in P1/P2 cut):** MCP bridge, OpenAPI route, job cancel, glass-box log. Still out of scope: WebSocket Cockpit/trace UI, POP web extension, subscription cockpit (separate product), CECA adapters.
+
+### Verified evidence
+
+| Check | Result |
+|---|---|
+| `npm run lint` | PASS |
+| `npm test` | **288/288 PASS** |
+| `npm run build` | PASS |
+
+---
+
+## 2026-07-29 — Tier B5: Pedagogy ladder on Concierge
+
+- **B5 Pedagogy depth chips** on Concierge composer (Simple → Exec), per-turn override alongside compare framework selector
+- Shared `depthInstructionForMode()` in `hub/pedagogy.ts`; wired through Concierge → `chatSources` (explain) and `runInsightSynthesis` (compare)
+- `depthMode` on `conciergeRequestSchema`, `chatSourcesSchema`, `insightSynthesisSchema`
+
+### Verified evidence
+
+| Check | Result |
+|---|---|
+| `npm run lint` | PASS |
+| `npm test` | **283/283 PASS** |
+| `npm run build` | PASS |
+
+---
+
+## 2026-07-29 — Tier B3/B4: Extraction tables + Understanding Meter
+
+Shipped remaining lower-tier items from the handoff plan:
+
+- **B4 Understanding Meter** (`hub/understandingMeter.ts`): library vs mastery per topic (hybridSearch + FSRS flashcards), recommendations study/research/maintain/explore. Route `GET /projects/:id/learning/understanding`. Learning surface panel.
+- **B3 Extraction tables** (`hub/extractionTable.ts`): column-based passage extraction with citation indices (method, sample size, finding, limitation defaults). Route `POST /projects/:id/extraction-table`. Evidence surface “Build table” UI.
+- **E2E script**: Concierge added to surface sweep + navigate-to-graph smoke after demo project load.
+
+### Verified evidence
+
+| Check | Result |
+|---|---|
+| `npm run lint` | PASS |
+| `npm test` | **281/281 PASS** |
+| `npm run build` | PASS |
+
+### Still out of scope / needs user
+
+- Live Playwright E2E run against dev server (script updated; not executed this pass)
+- `git push` (credential auth in user terminal)
+- CECA/OWM adapters (wait for HTTP endpoint)
+
+---
 
 ## 2026-07-29 — Follow-through batch (A4 + B2 glue + polish)
 
@@ -32,7 +180,7 @@ After lower-tier handoff: checkpointed Concierge/Broker/metrics (`d0ee98c`), the
 
 - Manual Concierge browser E2E
 - `git push` (credential auth in user terminal)
-- Tier B3–B5 (extraction tables, Understanding Meter, pedagogy ladder)
+- Tier B5 pedagogy ladder (depth chips on Concierge composer)
 - CECA/OWM adapters (wait for HTTP endpoint)
 
 ---

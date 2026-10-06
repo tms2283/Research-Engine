@@ -61,6 +61,7 @@ import type {
   RetrievalAuditRecord,
   ConciergeTurn
 } from "../shared/types";
+import type { InstrumentReading } from "../shared/instrument";
 
 const API_BASE = "/api";
 
@@ -102,6 +103,165 @@ export interface InsightReportPayload {
     unsupportedClaims: Array<{ claim: string; citationIndex: number }>;
   };
   passages: SearchResult[];
+  createdAt: string;
+}
+
+export type VerificationRungPayload = "V0" | "V1" | "V2" | "V3" | "V4";
+
+export interface BreakthroughEpistemicEnvelopePayload {
+  schemaVersion: 1;
+  status: "research_candidate";
+  primaryRung: "V1" | "V4";
+  statusLabel: string;
+  rationale: string;
+  rungRollup: Record<VerificationRungPayload, number>;
+  hypothesisAssessments: Array<{
+    index: number;
+    rung: "V1" | "V4";
+    status: "testable" | "interpretive" | "speculative";
+    rationale: string;
+    evidenceRefs: string[];
+    hasFalsificationTest: boolean;
+  }>;
+  coverage: {
+    hypothesisCount: number;
+    evidenceLinkedHypotheses: number;
+    falsifiableHypotheses: number;
+    evidenceCoverage: number;
+    falsificationCoverage: number;
+  };
+  independentReview: {
+    status: "not_run";
+    note: string;
+  };
+  executionReceipt: {
+    methodRunId: string;
+    createdAt: string;
+    methodCount: number;
+    passageCount: number;
+    sourceCount: number;
+    structuralTargetCount: number;
+    graphMaterialization: "complete" | "skipped" | "failed";
+    externalEgress: "approved" | "not_approved";
+    redaction: "none" | "mask_sensitive" | "not_applicable";
+  };
+  verificationDebt: string[];
+  confidenceNote: string;
+}
+
+export interface MethodRunPayload {
+  id: string;
+  projectId: string;
+  methods: string[];
+  inputs: Record<string, unknown>;
+  outputs: {
+    creativeInsightId?: string;
+    adversarialInsightId?: string;
+    hypothesisCount?: number;
+    gapCount?: number;
+    groundingScore?: number;
+    graphMaterialization?: "complete" | "skipped" | "failed";
+    epistemicEnvelope?: BreakthroughEpistemicEnvelopePayload;
+    [key: string]: unknown;
+  };
+  passageIds: string[];
+  insightReportId: string | null;
+  createdAt: string;
+}
+
+export interface EpistemicObjectPayload {
+  id: string;
+  projectId: string;
+  researchLineId: string | null;
+  title: string;
+  thesisText: string;
+  claimVersionId: string;
+  rung: "V0" | "V1" | "V2" | "V3" | "V4";
+  status: "speculative" | "testable" | "surviving" | "refuted";
+  falsifiers: string[];
+  methodRunId: string | null;
+  insightReportId: string | null;
+  displayLabel: "Claim";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ForecastShadowPayload {
+  id: string;
+  projectId: string;
+  claimId: string;
+  claimVersionId: string;
+  statement: string;
+  probability: number;
+  resolverUri: string;
+  resolvesAt: string;
+  resolutionRule: string;
+  status: "open" | "resolved" | "void";
+  brierScore: number | null;
+  logScore: number | null;
+  resolution: { outcome: boolean; sourceUri: string; resolvedAt: string } | null;
+  void: { reason: string; evidenceUri: string; voidedAt: string } | null;
+  createdAt: string;
+}
+
+export interface ForecastCalibrationPayload {
+  projectId: string;
+  binCount: number;
+  counts: { total: number; open: number; resolved: number; void: number };
+  metrics: {
+    meanProbability: number | null;
+    observedFrequency: number | null;
+    meanBrierScore: number | null;
+    meanLogScore: number | null;
+    expectedCalibrationError: number | null;
+  };
+  bins: Array<{
+    index: number;
+    lowerBound: number;
+    upperBound: number;
+    count: number;
+    meanProbability: number | null;
+    observedFrequency: number | null;
+    absoluteCalibrationError: number | null;
+  }>;
+}
+
+export interface BreakthroughReportPayload {
+  id: string;
+  projectId: string;
+  prompt: string;
+  methodRunId: string;
+  epistemicObjectId?: string;
+  methods: string[];
+  structuralTargets: Array<{
+    labelA: string;
+    labelB: string;
+    communityA: number;
+    communityB: number;
+    bridgeScore: number;
+    rationale: string;
+  }>;
+  topologySummary: {
+    nodeCount: number;
+    edgeCount: number;
+    communityCount: number;
+    gapCount: number;
+    topicalDiversity: number;
+  };
+  hypotheses: InsightReportPayload["hypotheses"];
+  connections: InsightReportPayload["connections"];
+  tensions: InsightReportPayload["tensions"];
+  synthesisMarkdown: string;
+  adversarialMarkdown: string;
+  falsification: string[];
+  survivingClaims: string[];
+  methodProvenance: Array<{ methodId: string; role: string; insightReportId: string }>;
+  groundingScore: number;
+  groundingWarnings: string[];
+  passages: SearchResult[];
+  creativeInsightId: string;
+  adversarialInsightId: string;
+  epistemicEnvelope: BreakthroughEpistemicEnvelopePayload;
   createdAt: string;
 }
 
@@ -226,6 +386,7 @@ export const api = {
     sourceMode?: string;
     maxResults?: number;
     sourceIds?: string[];
+    perProviderLimit?: number;
     egress?: { approved: boolean; redaction: "none" | "mask_sensitive" };
   }) =>
     request<{ results: DiscoveryResult[]; diagnostics: DiscoveryDiagnostics }>("/discovery", { method: "POST", ...jsonBody(payload) }),
@@ -290,8 +451,101 @@ export const api = {
     input: string;
     intentOverride?: "explain" | "research" | "compare" | "navigate";
     frameworkId?: string;
+    depthMode?: DepthMode;
+    researchLineId?: string;
+    epistemicObjectId?: string;
+    pinRelated?: boolean;
     egress?: { approved: boolean; redaction: "none" | "mask_sensitive" };
   }) => request<ConciergeTurn>(`/projects/${payload.projectId}/concierge`, { method: "POST", ...jsonBody(payload) }),
+  agentCapabilities: () => request<{
+    version: number;
+    operatingContract: string;
+    toolCount: number;
+    cognition: { activeProviderId: string };
+    acquisition: { ok: boolean; status: string; note: string };
+    tools: Array<{ name: string; description: string; kind: string; requiresEgress: boolean; refusesUngrounded: boolean; path: string; method: string }>;
+  }>("/agent/capabilities"),
+  agentTools: () => request<{ version: number; tools: Array<{ name: string; inputSchema: Record<string, unknown> }> }>("/agent/tools"),
+  agentContext: (projectId: string) => request<Record<string, unknown>>(`/projects/${projectId}/agent-context`),
+  instrument: (projectId: string) => request<InstrumentReading>(`/projects/${projectId}/instrument`),
+  verifyDraft: (payload: { projectId: string; draft: string; query?: string; clientOpId?: string }) =>
+    request<{ verdict: "ship" | "revise" | "refuse"; reason: string; suggestions: string[] }>(
+      `/projects/${payload.projectId}/verify-draft`,
+      { method: "POST", ...jsonBody(payload) }
+    ),
+  listResearchLines: (projectId: string) =>
+    request<{ lines: Array<{ id: string; title: string; goal: string; status: string; updatedAt: string; epistemicObjectId?: string | null }> }>(`/projects/${projectId}/research-lines`),
+  createResearchLine: (payload: { projectId: string; title: string; goal?: string }) =>
+    request<{ line: { id: string; title: string; goal: string; status: string; epistemicObjectId?: string | null } }>(`/projects/${payload.projectId}/research-lines`, {
+      method: "POST",
+      ...jsonBody(payload)
+    }),
+  getResearchLine: (lineId: string, view: "pins" | "outline" | "todos" | "gaps" | "log" | "compact" | "full" = "compact") =>
+    request<Record<string, unknown>>(`/research-lines/${lineId}?view=${view}`),
+  updateResearchLine: (lineId: string, payload: { title?: string; goal?: string; status?: string; epistemicObjectId?: string | null }) =>
+    request<{ line: { id: string; epistemicObjectId?: string | null } }>(`/research-lines/${lineId}`, { method: "PATCH", ...jsonBody(payload) }),
+  addResearchLineNode: (lineId: string, payload: { kind: string; content: string; status?: string; clientOpId?: string }) =>
+    request<{ node: { id: string }; created: boolean }>(`/research-lines/${lineId}/nodes`, { method: "POST", ...jsonBody(payload) }),
+  pinResearchLine: (lineId: string, payload: { refKind: string; refId: string; clientOpId?: string; pinnedBy?: string }) =>
+    request<{ pin: { id: string; anchorHealth: string }; created: boolean }>(`/research-lines/${lineId}/pins`, { method: "POST", ...jsonBody(payload) }),
+  listEpistemicObjects: (projectId: string) =>
+    request<{ objects: EpistemicObjectPayload[] }>(`/projects/${projectId}/epistemic-objects`),
+  getEpistemicObject: (eoId: string) => request<EpistemicObjectPayload>(`/epistemic-objects/${eoId}`),
+  createEpistemicObject: (payload: {
+    projectId: string;
+    title: string;
+    thesisText: string;
+    methodRunId?: string;
+    status?: "speculative" | "testable" | "surviving" | "refuted";
+    falsifiers?: string[];
+    researchLineId?: string;
+  }) => request<EpistemicObjectPayload>(`/projects/${payload.projectId}/epistemic-objects`, { method: "POST", ...jsonBody(payload) }),
+  proposeEpistemicTransition: (eoId: string, payload: Record<string, unknown>) =>
+    request<{ accepted: boolean; reason: string; object: EpistemicObjectPayload }>(`/epistemic-objects/${eoId}/transitions`, {
+      method: "POST",
+      ...jsonBody(payload)
+    }),
+  getEpistemicTimeline: (eoId: string) =>
+    request<{
+      epistemicObjectId: string;
+      events: Array<{
+        id: string;
+        kind: string;
+        message: string;
+        diff?: Record<string, { before: unknown; after: unknown }>;
+        createdAt: string;
+      }>;
+    }>(`/epistemic-objects/${eoId}/timeline`),
+  exportEpistemicObject: (eoId: string) =>
+    request<{ contract: string; object: EpistemicObjectPayload; events: unknown[]; pins: unknown[] }>(
+      `/epistemic-objects/${eoId}/export`
+    ),
+  getEpistemicAblation: (eoId: string) =>
+    request<{
+      methodRunId: string | null;
+      methods: Array<{ id: string; role: string }>;
+      claims: Array<{ text: string; dependsOn: string[]; survivesIfRemoved: Record<string, boolean> }>;
+      note: string;
+    }>(`/epistemic-objects/${eoId}/ablation`),
+  importEpistemicObject: (projectId: string, bundle: unknown) =>
+    request<EpistemicObjectPayload>(`/projects/${projectId}/epistemic-objects/import`, {
+      method: "POST",
+      ...jsonBody(bundle as Record<string, unknown>)
+    }),
+  closeStructuralGap: (payload: { projectId: string; labelA?: string; labelB?: string; researchLineId?: string }) =>
+    request<Record<string, unknown>>(`/projects/${payload.projectId}/gap-close`, { method: "POST", ...jsonBody(payload) }),
+  memoryExport: (projectId: string, limit = 100) =>
+    request<{ contract: string; count: number; entries: unknown[] }>(`/projects/${projectId}/memory-export?limit=${limit}`),
+  listAgentJobs: (projectId: string) => request<{ jobs: unknown[]; acquisition: unknown }>(`/projects/${projectId}/agent/jobs`),
+  getAgentJob: (kind: string, id: string) => request<Record<string, unknown>>(`/agent/jobs/${kind}/${id}`),
+  cancelAgentJob: (kind: string, id: string) =>
+    request<Record<string, unknown>>(`/agent/jobs/${kind}/${id}/cancel`, { method: "POST", ...jsonBody({}) }),
+  enqueueAcquisitionJob: (payload: { projectId: string; url: string; titleHint?: string; ingestOnSuccess?: boolean }) =>
+    request<{ accepted: boolean; job: { id: string; status: string; pollPath: string }; note: string }>(
+      `/projects/${payload.projectId}/acquisition/jobs`,
+      { method: "POST", ...jsonBody(payload) }
+    ),
+  agentOpenApi: () => request<Record<string, unknown>>("/agent/openapi.json"),
   chatSources: (payload: any) =>
     request<{ answer: string; grounding: any; messageId?: string; related?: SearchResult[] }>(`/projects/${payload.projectId}/ask`, { method: "POST", ...jsonBody(payload) }),
   explainSelection: (payload: any) =>
@@ -536,6 +790,43 @@ export const api = {
       topBridges: Array<{ nodeId: string; label: string; betweenness: number; communityId: number }>;
       structuralGaps: Array<{ labelA: string; labelB: string; bridgeScore: number; rationale: string }>;
     } }>(`/projects/${projectId}/graph/metrics`),
+  getUnderstandingMeter: (projectId: string) =>
+    request<{
+      projectId: string;
+      topics: Array<{
+        topic: string;
+        libraryScore: number;
+        masteryScore: number;
+        passageHits: number;
+        flashcardCount: number;
+        recommendation: "study" | "research" | "maintain" | "explore";
+        rationale: string;
+      }>;
+      summary: {
+        totalPassages: number;
+        totalSources: number;
+        totalFlashcards: number;
+        averageLibraryScore: number;
+        averageMasteryScore: number;
+      };
+    }>(`/projects/${projectId}/learning/understanding`),
+  buildExtractionTable: (payload: {
+    projectId: string;
+    query?: string;
+    sourceIds?: string[];
+    columns?: Array<{ id: string; label: string; hint?: string }>;
+  }) => request<{
+    query: string;
+    columns: Array<{ id: string; label: string; hint?: string }>;
+    rows: Array<{
+      sourceId: string;
+      sourceTitle: string;
+      passageId: string;
+      passageTitle: string;
+      cells: Array<{ columnId: string; value: string; citationIndex: number; passageId: string; sourceId: string }>;
+    }>;
+    coverageNote: string;
+  }>(`/projects/${payload.projectId}/extraction-table`, { method: "POST", ...jsonBody(payload) }),
 
   listInsightHistory: (projectId: string) => request<{ history: Array<{ id: string; prompt: string; mode: string; frameworks?: string[]; groundingScore: number; createdAt: string }> }>(`/projects/${projectId}/insights/history`),
   getInsightReport: (insightId: string) => request<{ report: InsightReportPayload }>(`/insights/${insightId}`),
@@ -552,6 +843,159 @@ export const api = {
   }) =>
     request<ObscureAcademicDiscoveryPayload>("/academic/obscure-discovery", { method: "POST", ...jsonBody(payload) }),
   listSynthesisFrameworks: () => request<{ frameworks: Array<{ id: string; name: string; category: string; description: string; outputSections: string[] }> }>("/synthesis/frameworks"),
+  listThinkingMethods: (query?: { kind?: string; category?: string }) => {
+    const params = new URLSearchParams();
+    if (query?.kind) params.set("kind", query.kind);
+    if (query?.category) params.set("category", query.category);
+    const suffix = params.toString() ? `?${params}` : "";
+    return request<{ methods: Array<{
+      id: string;
+      name: string;
+      kind: string;
+      category: string;
+      description: string;
+      outputSections: string[];
+      cost: number;
+      falsifiability: string;
+      steps?: string[];
+    }> }>(`/thinking/methods${suffix}`);
+  },
+  runBreakthroughMode: (payload: {
+    projectId: string;
+    prompt: string;
+    sourceIds?: string[];
+    crossProjectIds?: string[];
+    maxPassages?: number;
+    materializeGraph?: boolean;
+    egress?: { approved: boolean; redaction: "none" | "mask_sensitive" };
+  }) =>
+    request<{
+      report: BreakthroughReportPayload;
+      methodRun: MethodRunPayload;
+    }>(`/projects/${payload.projectId}/thinking/breakthrough`, { method: "POST", ...jsonBody(payload) }),
+  getComparativeResearchManifest: () => request<Record<string, unknown>>(
+    "/evals/research/comparative/manifest"
+  ),
+  evaluateComparativeResearchFixture: (runs: Array<Record<string, unknown>>) => request<Record<string, unknown>>(
+    "/evals/research/comparative/run",
+    { method: "POST", ...jsonBody({ runs }) }
+  ),
+  runScholarGoldCorpusBenchmark: (mutation?: "drop_conflicting_trial" | "mis-cite_retraction" | "force_causal_overclaim" | null) => request<Record<string, unknown>>(
+    "/evals/research/scholar-gold/run",
+    { method: "POST", ...jsonBody({ mutation: mutation ?? null }) }
+  ),
+  getExternalComparativeCapturePack: () => request<Record<string, unknown>>(
+    "/evals/research/external-capture/pack"
+  ),
+  evaluateExternalComparativeCaptures: (captures: Array<Record<string, unknown>>) => request<Record<string, unknown>>(
+    "/evals/research/external-capture/evaluate",
+    { method: "POST", ...jsonBody({ captures }) }
+  ),
+  evaluateBioAsqRetrieval: (dataset: Record<string, unknown>, runs: Array<Record<string, unknown>>) => request<Record<string, unknown>>(
+    "/evals/research/bioasq/retrieval/evaluate",
+    { method: "POST", ...jsonBody({ dataset, runs }) }
+  ),
+  runScholarBioAsqSample: (dataset: Record<string, unknown>, maxQuestions: number, publicationDateEnd?: string) => request<Record<string, unknown>>(
+    "/evals/research/bioasq/retrieval/run-scholar-sample",
+    { method: "POST", ...jsonBody({ dataset, maxQuestions, publicationDateEnd, externalDiscoveryApproved: true }) }
+  ),
+  runScientificMethod: (payload: {
+    projectId: string;
+    method: "systematic_review_screening" | "risk_of_bias" | "evidence_certainty" | "meta_analysis" | "bayesian_update" | "causal_dag_analysis" | "causal_effect_estimation" | "meta_sensitivity" | "study_identity_resolution" | "formal_argument_analysis";
+    passageIds: string[];
+    input: Record<string, unknown>;
+  }) => request<{ methodRunId: string; method: string; output: Record<string, unknown> }>(
+    `/projects/${payload.projectId}/thinking/scientific`,
+    { method: "POST", ...jsonBody(payload) }
+  ),
+  submitIndependentVerification: (payload: {
+    projectId: string;
+    assignmentId: string;
+    epistemicObjectId: string;
+    passageIds: string[];
+    generatedBy: { runId: string; executionBoundaryId: string; providerId: string; modelId: string };
+    verifiedBy: { runId: string; executionBoundaryId: string; providerId: string; modelId: string };
+    isolation: { generatorTranscriptIncluded: boolean; generatorRationaleIncluded: boolean; evidenceSetLockedBeforeVerification: boolean };
+    decision: { verdict: "supported" | "contradicted" | "uncertain"; citedPassageIds: string[]; rationale: string };
+    completedAt: string;
+  }) => request<{
+    methodRunId: string;
+    claimVersionId: string;
+    verification: {
+      accepted: boolean;
+      independenceLevel: string;
+      verificationDebt: string[];
+      claimResults: Array<{ accepted: boolean; verdict: string; verificationDebt: string[] }>;
+      machineVerificationReceipts: unknown[];
+      negativeResults: unknown[];
+    };
+  }>(`/projects/${payload.projectId}/verification/independent`, { method: "POST", ...jsonBody(payload) }),
+  runIndependentVerification: (payload: {
+    projectId: string;
+    epistemicObjectId: string;
+    passageIds: string[];
+    egress?: { approved: boolean; redaction: "none" | "mask_sensitive" };
+  }) => request<{
+    status: "completed" | "unavailable" | "malformed";
+    methodRunId: string;
+    claimVersionId: string;
+    debt: string[];
+    verifierIdentity: { providerId: string; modelId: string } | null;
+    verification: {
+      accepted: boolean;
+      independenceLevel: string;
+      verificationDebt: string[];
+      claimResults: Array<{ accepted: boolean; verdict: string; verificationDebt: string[] }>;
+      machineVerificationReceipts: unknown[];
+      negativeResults: unknown[];
+    } | null;
+  }>(`/projects/${payload.projectId}/verification/independent/run`, { method: "POST", ...jsonBody(payload) }),
+  listForecasts: (projectId: string, epistemicObjectId?: string) =>
+    request<{ forecasts: ForecastShadowPayload[] }>(
+      `/projects/${projectId}/forecasts${epistemicObjectId ? `?epistemicObjectId=${encodeURIComponent(epistemicObjectId)}` : ""}`
+    ),
+  createForecast: (payload: {
+    projectId: string;
+    epistemicObjectId: string;
+    statement: string;
+    probability: number;
+    resolverUri: string;
+    resolvesAt: string;
+    resolutionRule: string;
+    forecastMode: "genuine_binary";
+    provenance: { origin: "external" | "machine" | "owner" | "other"; locator: string };
+  }) => request<{ forecast: ForecastShadowPayload; receipt: Record<string, unknown> }>(
+    `/projects/${payload.projectId}/forecasts`,
+    { method: "POST", ...jsonBody(payload) }
+  ),
+  resolveForecast: (projectId: string, forecastId: string, payload: {
+    outcome: boolean;
+    sourceUri: string;
+    evidence: Array<{ uri: string; description: string; digest?: string }>;
+  }) => request<{ forecast: ForecastShadowPayload }>(
+    `/projects/${projectId}/forecasts/${forecastId}/resolve`,
+    { method: "POST", ...jsonBody(payload) }
+  ),
+  forecastCalibration: (projectId: string, binCount = 10) =>
+    request<ForecastCalibrationPayload>(`/projects/${projectId}/forecasts/calibration?binCount=${binCount}`),
+  listMethodRuns: (projectId: string) =>
+    request<{ runs: MethodRunPayload[] }>(
+      `/projects/${projectId}/thinking/runs`
+    ),
+  replayMethodRun: (projectId: string, runId: string) => request<Record<string, unknown>>(
+    `/projects/${projectId}/thinking/runs/${runId}/replay`,
+    { method: "POST", ...jsonBody({}) }
+  ),
+  ablateMethodRun: (projectId: string, runId: string, payload: {
+    componentIds: string[];
+    metrics: Array<{ id: string; path: string[]; min: number; max: number; direction: "higher_is_better" | "lower_is_better" }>;
+    budget?: { maxExecutions: number };
+  }) => request<Record<string, unknown>>(
+    `/projects/${projectId}/thinking/runs/${runId}/ablate`,
+    { method: "POST", ...jsonBody(payload) }
+  ),
+  exportBreakthroughRunArtifact: (runId: string) =>
+    request<{ artifact: Artifact; version: ArtifactVersion }>(`/thinking/runs/${runId}/export-artifact`, { method: "POST" }),
   runInsightSynthesis: (payload: {
     projectId: string;
     prompt: string;

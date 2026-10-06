@@ -4,11 +4,13 @@ import { id, Row } from "./common";
 import { hybridSearch, passagesForSources } from "./retrieval";
 import { cosineSimilarity } from "./embeddings";
 import { callGemini } from "./providers";
-import { validateGrounding, refineGroundingReport } from "../grounding";
+import { callCognition, cognitionRegistry } from "./cognition";
+import { validateGrounding, verifyGroundingEntailment } from "../grounding";
 import { recordActivity } from "./activity";
 import { getResearchCards } from "../researchCards";
 import { resolveFrameworkDirectives, listSynthesisFrameworks } from "./synthesisFrameworks";
 import { insightSynthesisSchema } from "../../shared/contracts";
+import { depthInstructionForMode } from "./pedagogy";
 import { persistInsightReport } from "./insightPersistence";
 import { getProject } from "./projects";
 import {
@@ -54,6 +56,13 @@ export interface InsightReport {
     unsupportedClaims: Array<{ claim: string; citationIndex: number }>;
   };
   passages: SearchResult[];
+  /** Server-observed identity of the completion that produced synthesisMarkdown. */
+  generationIdentity?: {
+    executionBoundaryId: string;
+    providerId: string;
+    modelId: string;
+    mode: "cognition" | "deterministic_fallback";
+  };
   createdAt: string;
 }
 
@@ -105,7 +114,7 @@ export async function selectDiversePassages(
       reason: "hybrid"
     }));
   } else if (query.trim()) {
-    pool = await hybridSearch({ projectId, query, limit: Math.min(Math.max(limit * 3, 24), 50) });
+    pool = await hybridSearch({ projectId, query: query.trim().slice(0, 500), limit: Math.min(Math.max(limit * 3, 24), 50) });
   } else {
     const rows = db.prepare("select p.*, d.title as doc_title from passages p left join documents d on d.id = p.document_id where p.project_id = ? order by p.ordinal asc limit ?")
       .all(projectId, Math.max(limit * 3, 30)) as Row[];
@@ -219,7 +228,8 @@ function buildInsightPrompt(
   prompt: string,
   mode: InsightMode,
   frameworks: ReturnType<typeof resolveFrameworkDirectives>,
-  passages: SearchResult[]
+  passages: SearchResult[],
+  depthMode?: string
 ): string {
   const sourceBlock = passages.map((passage, index) => `[S${index + 1}] (${passage.title})\n${passage.content.slice(0, 900)}`).join("\n\n");
   const frameworkBlock = frameworks.map((framework) => `### ${framework.name}\n${framework.promptDirective}\nSections: ${framework.outputSections.join(", ")}`).join("\n\n");
@@ -237,6 +247,7 @@ function buildInsightPrompt(
     "",
     `USER PROMPT: ${prompt}`,
     `MODE: ${mode.toUpperCase()} — ${modeDirective}`,
+    depthMode ? `AUDIENCE DEPTH: ${depthInstructionForMode(depthMode)}` : "",
     "",
     "THINKING FRAMEWORKS TO APPLY:",
     frameworkBlock,
@@ -349,7 +360,7 @@ export async function runInsightSynthesis(input: unknown): Promise<InsightReport
   }
 
   const cards = getResearchCards(parsed.projectId);
-  const prompt = buildInsightPrompt(parsed.prompt, mode, frameworks, passages);
+  const prompt = buildInsightPrompt(parsed.prompt, mode, frameworks, passages, parsed.depthMode);
   const control = resolveEgressControl(parsed.egress);
   const decision = makeEgressDecision(
     getProject(parsed.projectId),
@@ -361,26 +372,38 @@ export async function runInsightSynthesis(input: unknown): Promise<InsightReport
     approximateBytesForPrompt([prompt])
   );
   const allowed = canUseProviderEgress(decision, control);
-  const markdown = (allowed
-    ? await callGemini(
+  const reportId = id("ins");
+  const generation = allowed
+    ? await callCognition(
         prepareTextForEgress(prompt, control),
         { temperature: mode === "breakthrough" ? 0.45 : 0.32, maxOutputTokens: 2800 },
         { allowed: true }
       )
-    : null)
+    : null;
+  const markdown = generation?.text
     || buildFallbackInsight(parsed.prompt, mode, frameworks.map((framework) => framework.id), passages);
 
   const groundingHeuristic = validateGrounding(markdown, passages);
-  const grounding = await refineGroundingReport(groundingHeuristic, passages, {
-    llmVerify: allowed
-      ? async (verificationPrompt) => callGemini(
+  const semanticGrounding = allowed
+    ? await verifyGroundingEntailment(markdown, passages, {
+      llmVerify: async (verificationPrompt) => callGemini(
           prepareTextForEgress(verificationPrompt, control),
-          { temperature: 0, maxOutputTokens: 8 },
+          { temperature: 0, maxOutputTokens: 12 },
           { allowed: true }
-        )
-      : undefined
-  });
-  const reportId = id("ins");
+        ),
+      maximumClaims: 16
+    })
+    : null;
+  const grounding = semanticGrounding
+    ? {
+      ...semanticGrounding,
+      warnings: [...(semanticGrounding.warnings ?? []), "semantic_verification_same_provider_not_independent"]
+    }
+    : {
+      ...groundingHeuristic,
+      isGrounded: false,
+      warnings: [...(groundingHeuristic.warnings ?? []), "semantic_verification_not_run"]
+    };
   const timestamp = nowIso();
 
   const report: InsightReport = {
@@ -397,7 +420,8 @@ export async function runInsightSynthesis(input: unknown): Promise<InsightReport
     groundingWarnings: [
       ...(grounding.score < 0.5 ? ["low_grounding"] : []),
       ...(grounding.totalCitations === 0 ? ["no_citations"] : []),
-      ...grounding.unsupportedClaims.slice(0, 3).map((claim) => `unsupported: ${claim.claim.slice(0, 80)}`)
+      ...grounding.unsupportedClaims.slice(0, 3).map((claim) => `unsupported: ${claim.claim.slice(0, 80)}`),
+      ...(grounding.warnings ?? [])
     ],
     groundingDetails: {
       totalCitations: grounding.totalCitations,
@@ -405,6 +429,19 @@ export async function runInsightSynthesis(input: unknown): Promise<InsightReport
       unsupportedClaims: grounding.unsupportedClaims
     },
     passages,
+    generationIdentity: generation
+      ? {
+        executionBoundaryId: `insight:${reportId}`,
+        providerId: generation.provider,
+        modelId: generation.model,
+        mode: "cognition"
+      }
+      : {
+        executionBoundaryId: `insight:${reportId}`,
+        providerId: "scholar-local",
+        modelId: "deterministic-insight-fallback@1.0.0",
+        mode: "deterministic_fallback"
+      },
     createdAt: timestamp
   };
 
@@ -426,7 +463,13 @@ export async function runInsightSynthesis(input: unknown): Promise<InsightReport
     json({ mode, frameworks: report.frameworks, sourceIds: parsed.sourceIds ?? [] }),
     json({ insight: true }),
     json(passages.map((passage) => ({ passageId: passage.passageId, score: passage.score, sourceId: passage.sourceId }))),
-    json({ reportId, groundingScore: report.groundingScore, cardSetVersion: cards.cardSetVersion }),
+    json({
+      reportId,
+      groundingScore: report.groundingScore,
+      cardSetVersion: cards.cardSetVersion,
+      generationIdentity: report.generationIdentity,
+      requestedProviderId: cognitionRegistry.activeProvider.id
+    }),
     `insight_${mode}`,
     timestamp
   );

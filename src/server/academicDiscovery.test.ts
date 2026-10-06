@@ -2,21 +2,28 @@ import { describe, expect, it } from "vitest";
 import {
   ACADEMIC_DISCOVERY_SOURCES,
   EXCLUDED_ACADEMIC_SOURCES,
+  OPTIONAL_ACADEMIC_DISCOVERY_SOURCES,
   QUALITY_SOURCE_CATALOG,
   buildAcademicDiscoveryDiagnostics,
   discoverAcademicIndexReport,
+  fetchOpenAlexMetadata,
   resolveAcademicProviderSelection,
   interleaveAcademicResultGroups,
   mergeAcademicResults,
   normalizeArxivFeed,
+  normalizeClinicalTrials,
   normalizeCrossrefItems,
   normalizeDoajResults,
   normalizeEuropePmcResults,
   normalizeInternetArchiveDocs,
   normalizeNasaNtrsResults,
+  normalizeOpenAlexWorks,
   normalizeOpenLibraryDocs,
+  normalizePubMedSummaries,
+  normalizePubMedSearchQuery,
   normalizeQualitySourceInput,
-  normalizePlosDocs
+  normalizePlosDocs,
+  type AcademicDiscoveryProvider
 } from "./academicDiscovery";
 
 describe("academic discovery catalog", () => {
@@ -36,6 +43,10 @@ describe("academic discovery catalog", () => {
     ]);
     expect(ACADEMIC_DISCOVERY_SOURCES.every((source) => source.requiresManualSetup === false)).toBe(true);
     expect(EXCLUDED_ACADEMIC_SOURCES.map((source) => source.id)).toContain("openalex");
+    expect(OPTIONAL_ACADEMIC_DISCOVERY_SOURCES).toEqual([expect.objectContaining({
+      id: "openalex",
+      requiresManualSetup: true
+    })]);
     expect(EXCLUDED_ACADEMIC_SOURCES.map((source) => source.id)).toContain("core");
   });
 
@@ -86,9 +97,10 @@ describe("academic discovery normalization", () => {
       title: "Evidence Standards for Local Research",
       uri: "https://doi.org/10.1000/example",
       kind: "text",
-      trustLabel: "primary_source"
+      trustLabel: "unverified_claim"
     });
     expect(results[0].description).toContain("Crossref");
+    expect(results[0].description).toContain("Appraisal signals:");
     expect(results[0].content).toContain("Structured evidence");
     expect(results[0].content).not.toContain("jats");
     expect(results[0].dedupeKey).toBe("doi:10.1000/example");
@@ -111,6 +123,8 @@ describe("academic discovery normalization", () => {
     expect(results[0].title).toBe("Open Source Discovery");
     expect(results[0].uri).toBe("https://arxiv.org/abs/2601.00001v1");
     expect(results[0].description).toContain("arXiv");
+    expect(results[0].trustLabel).toBe("unverified_claim");
+    expect(results[0].description).toContain("preprint_not_peer_reviewed");
     expect(results[0].dedupeKey).toBe("url:https://arxiv.org/abs/2601.00001v1");
   });
 
@@ -121,6 +135,7 @@ describe("academic discovery normalization", () => {
         authorString: "Curie M",
         journalTitle: "Europe PMC Journal",
         pubYear: "2025",
+        pmid: "40123456",
         doi: "10.5555/epmc",
         abstractText: "Open biomedical metadata."
       }
@@ -137,6 +152,7 @@ describe("academic discovery normalization", () => {
     ]);
 
     expect(europePmc[0].dedupeKey).toBe("doi:10.5555/epmc");
+    expect(europePmc[0].pmid).toBe("40123456");
     expect(plos[0].uri).toBe("https://doi.org/10.1371/journal.pone.0000001");
     expect(plos[0].description).toContain("PLOS");
   });
@@ -186,6 +202,145 @@ describe("academic discovery normalization", () => {
     expect(openLibrary[0].description).toContain("Full-text availability");
   });
 
+  it("normalizes OpenAlex bibliographic metadata without following landing or full-text URLs", () => {
+    const [result] = normalizeOpenAlexWorks([{
+      id: "http://openalex.org/W123",
+      doi: "doi:10.1000/OPENALEX",
+      title: "OpenAlex Metadata Candidate",
+      publication_year: 2026,
+      cited_by_count: 99,
+      authorships: [{ author: { display_name: "Ada Lovelace" } }],
+      primary_location: {
+        landing_page_url: "http://publisher.example/paid-article",
+        source: { display_name: "Metadata Journal" }
+      },
+      abstract_inverted_index: { Metadata: [0], only: [1], abstract: [2] }
+    }]);
+
+    expect(result).toMatchObject({
+      title: "OpenAlex Metadata Candidate",
+      uri: "https://doi.org/10.1000/OPENALEX",
+      sourceId: "openalex",
+      dedupeKey: "doi:10.1000/openalex"
+    });
+    expect(result.content).toContain("Metadata only abstract");
+    expect(result.uri).not.toContain("publisher.example");
+  });
+
+  it("retains PubMed identity when a DOI is preferred as the navigation URI", () => {
+    const [result] = normalizePubMedSummaries({
+      uids: ["23590816"],
+      "23590816": {
+        title: "Qsymia evidence",
+        articleids: [{ idtype: "doi", value: "10.1000/example.262" }]
+      }
+    });
+    expect(result).toMatchObject({
+      uri: "https://doi.org/10.1000/example.262",
+      pmid: "23590816"
+    });
+  });
+
+  it("removes natural-question grammar that PubMed misparses while preserving advanced syntax", () => {
+    expect(normalizePubMedSearchQuery("What is the function of lncRNA?")).toBe("function lncRNA");
+    expect(normalizePubMedSearchQuery('"long noncoding RNA" AND function[Title]')).toBe('"long noncoding RNA" AND function[Title]');
+  });
+
+  it("follows bounded OpenAlex cursors with an injected fetch, dedupes candidates, and records provenance", async () => {
+    const requests: URL[] = [];
+    const pages = [
+      {
+        results: [
+          { id: "https://openalex.org/W2", title: "Lower cited", cited_by_count: 2 },
+          { id: "https://openalex.org/W1", doi: "https://doi.org/10.1/A", title: "DOI candidate", cited_by_count: 100 }
+        ],
+        meta: { next_cursor: "cursor-two" }
+      },
+      {
+        results: [
+          { id: "https://openalex.org/W9", doi: "10.1/A", title: "Duplicate DOI candidate", cited_by_count: 1 },
+          { id: "https://openalex.org/W3", title: "Second page unique", cited_by_count: 20 }
+        ],
+        meta: { next_cursor: "cursor-three" }
+      }
+    ];
+    const request = async (input: URL) => {
+      requests.push(new URL(input));
+      return new Response(JSON.stringify(pages[requests.length - 1]), { status: 200 });
+    };
+
+    const results = await fetchOpenAlexMetadata("testing cursors", {
+      apiKey: "test-key",
+      maxPages: 2,
+      maxResults: 3
+    }, request);
+
+    expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual(["*", "cursor-two"]);
+    expect(requests.every((url) => url.searchParams.get("per-page") === "3")).toBe(true);
+    expect(results.map((result) => result.title)).toEqual(["DOI candidate", "Second page unique", "Lower cited"]);
+    expect(results).toHaveLength(3);
+    expect(results[0].queryProvenance).toEqual({
+      providerId: "openalex",
+      endpoint: "https://api.openalex.org/works",
+      query: "testing cursors",
+      pageCount: 2,
+      cursorsVisited: ["*", "cursor-two"],
+      resultBudget: 3,
+      metadataOnly: true
+    });
+  });
+
+  it("reports OpenAlex rate limits as a visible coverage gap", async () => {
+    await expect(fetchOpenAlexMetadata("rate test", { apiKey: "test-key" }, async () => (
+      new Response("slow down", { status: 429 })
+    ))).rejects.toThrow(/HTTP 429/);
+
+    const provider = {
+      id: "openalex",
+      source: OPTIONAL_ACADEMIC_DISCOVERY_SOURCES[0],
+      fetch: async () => fetchOpenAlexMetadata("rate test", { apiKey: "test-key" }, async () => new Response("", { status: 429 }))
+    };
+    const report = await discoverAcademicIndexReport("rate test", 3, { providers: [provider] });
+    expect(report.diagnostics.providers[0]).toMatchObject({ status: "rate_limited", resultCount: 0 });
+    expect(report.diagnostics.coverageGaps.map((gap) => gap.kind)).toContain("provider_rate_limited");
+  });
+
+  it("does not label a systematic-review metadata stub as primary empirical evidence", () => {
+    const results = normalizeCrossrefItems([{
+      DOI: "10.1000/review",
+      title: ["Systematic review of local research workflows"],
+      URL: "https://doi.org/10.1000/review",
+      "container-title": ["Evidence Journal"],
+      abstract: "A systematic review and meta-analysis of research workflows."
+    }]);
+
+    expect(results[0]).toMatchObject({
+      trustLabel: "web_secondary"
+    });
+    expect(results[0].description).toContain("evidence_synthesis");
+  });
+
+  it("labels official registry records as primary while keeping ordinary metadata stubs unverified", () => {
+    const [registryRecord] = normalizeClinicalTrials([{
+      protocolSection: {
+        identificationModule: { nctId: "NCT01234567", briefTitle: "Registry-backed trial" },
+        statusModule: { startDateStruct: { date: "2025-02-01" }, overallStatus: "RECRUITING" },
+        sponsorCollaboratorsModule: { leadSponsor: { name: "National Institutes of Health" } },
+        descriptionModule: { briefSummary: "A registered trial protocol." }
+      }
+    }]);
+    const [ordinaryCitation] = normalizeCrossrefItems([{
+      DOI: "10.1000/ordinary",
+      title: ["An ordinary journal citation"],
+      URL: "https://doi.org/10.1000/ordinary",
+      "container-title": ["Journal of Metadata"]
+    }]);
+
+    expect(registryRecord.trustLabel).toBe("primary_source");
+    expect(registryRecord.description).toContain("registered_protocol");
+    expect(ordinaryCitation.trustLabel).toBe("unverified_claim");
+  });
+
   it("deduplicates across indexes by DOI and then fills to the requested limit", () => {
     const merged = mergeAcademicResults([
       {
@@ -197,7 +352,8 @@ describe("academic discovery normalization", () => {
         trustLabel: "primary_source",
         sourceId: "crossref",
         dedupeKey: "doi:10.1000/dupe",
-        score: 90
+        score: 90,
+        pmid: "12345678"
       },
       {
         title: "Duplicate DOI From Another Index",
@@ -226,6 +382,7 @@ describe("academic discovery normalization", () => {
     expect(merged).toHaveLength(2);
     expect(merged[0].title).toBe("Duplicate DOI From Another Index");
     expect(merged[0].redundancyCount).toBe(2);
+    expect(merged[0].pmid).toBe("12345678");
     expect(merged[0].supportingRepeats).toEqual([
       {
         title: "Duplicate DOI",
@@ -337,6 +494,7 @@ describe("academic discovery normalization", () => {
 
   it("resolves selected academic provider ids and rejects unknown providers before network calls", () => {
     expect(resolveAcademicProviderSelection(["crossref", "arxiv"]).map((provider) => provider.id)).toEqual(["crossref", "arxiv"]);
+    expect(resolveAcademicProviderSelection(["openalex"]).map((provider) => provider.source.requiresManualSetup)).toEqual([true]);
     expect(resolveAcademicProviderSelection(undefined).map((provider) => provider.id)).toEqual(ACADEMIC_DISCOVERY_SOURCES.map((source) => source.id));
     expect(() => resolveAcademicProviderSelection(["crossref", "not-real"])).toThrow(/Unknown academic source id: not-real/);
   });
@@ -374,6 +532,22 @@ describe("academic discovery normalization", () => {
     ]);
     expect(diagnostics.redundantRecordCount).toBe(1);
     expect(diagnostics.coverageGaps.map((gap) => gap.kind)).toEqual(["provider_failed", "low_provider_diversity"]);
+  });
+
+  it("keeps inaccessible configured-provider attempts explicit instead of implying complete coverage", async () => {
+    const report = await discoverAcademicIndexReport("access test", 3, {
+      providers: [{
+        id: "openalex",
+        source: OPTIONAL_ACADEMIC_DISCOVERY_SOURCES[0],
+        fetch: async () => { throw new Error("HTTP 403 authorization required"); }
+      }]
+    });
+
+    expect(report.diagnostics.providers[0]).toMatchObject({ status: "inaccessible", resultCount: 0 });
+    expect(report.diagnostics.coverageGaps.map((gap) => gap.kind)).toEqual(expect.arrayContaining([
+      "no_results",
+      "provider_inaccessible"
+    ]));
   });
 
   it("returns diagnostics beside public results from an injected provider report", async () => {
@@ -423,6 +597,23 @@ describe("academic discovery normalization", () => {
       [result("arxiv-1", "arxiv")],
       [result("europepmc-1", "europepmc")]
     ], 3).map((item) => item.title)).toEqual(["crossref-1", "arxiv-1", "europepmc-1"]);
+  });
+
+  it("honors an explicit bounded per-provider depth without changing the default shallow search", async () => {
+    const observedLimits: number[] = [];
+    const provider: AcademicDiscoveryProvider = {
+      id: "europepmc",
+      source: ACADEMIC_DISCOVERY_SOURCES.find((source) => source.id === "europepmc")!,
+      fetch: async (_query, limit) => {
+        observedLimits.push(limit);
+        return [];
+      }
+    };
+
+    await discoverAcademicIndexReport("bounded", 50, { providers: [provider] });
+    await discoverAcademicIndexReport("deep bounded", 50, { providers: [provider], perProviderLimit: 40 });
+
+    expect(observedLimits).toEqual([5, 40]);
   });
 });
 

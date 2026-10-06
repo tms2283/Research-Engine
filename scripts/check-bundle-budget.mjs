@@ -3,7 +3,11 @@ import path from "node:path";
 
 const DIST_ASSETS = path.resolve(process.cwd(), "dist", "web", "assets");
 const MAX_TOTAL_JS_KB = Number(process.env.BUNDLE_MAX_TOTAL_JS_KB || 900);
-const MAX_TOTAL_CSS_KB = Number(process.env.BUNDLE_MAX_TOTAL_CSS_KB || 80);
+// The provenance-first integrity instruments intentionally add a compact set of
+// native-method, forecast, and verification states. Keep the post-feature cap
+// tight (compiled CSS is currently ~82.5 KiB / ~17 KiB gzip) while allowing
+// those user-facing controls instead of hiding them behind raw JSON.
+const MAX_TOTAL_CSS_KB = Number(process.env.BUNDLE_MAX_TOTAL_CSS_KB || 84);
 const MAX_SINGLE_CHUNK_KB = Number(process.env.BUNDLE_MAX_SINGLE_CHUNK_KB || 500);
 
 function toKb(bytes) {
@@ -49,4 +53,3 @@ main().catch((error) => {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 });
-

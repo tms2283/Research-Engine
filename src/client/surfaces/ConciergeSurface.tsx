@@ -2,8 +2,10 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Sparkles, Send } from "lucide-react";
 import { EvidenceCard } from "../components/EvidenceCard";
 import { useConcierge } from "../hooks/useConcierge";
+import { api } from "../api";
 import type { Surface } from "../components/Header";
-import type { SearchResult } from "../../shared/types";
+import type { DepthMode, SearchResult } from "../../shared/types";
+import { DEPTH_MODES } from "../../shared/depthModes";
 
 const EXAMPLE_PROMPTS = [
   "Tell me about the strongest claims in this project",
@@ -32,11 +34,47 @@ export function ConciergeSurface({
   const { transcript, busy, submit } = useConcierge({ projectId, resolveEgress, onError });
   const [input, setInput] = useState("");
   const [frameworkId, setFrameworkId] = useState("dialectical");
+  const [depthMode, setDepthMode] = useState<DepthMode>("student");
+  const [researchLines, setResearchLines] = useState<Array<{ id: string; title: string; status: string; epistemicObjectId?: string | null }>>([]);
+  const [researchLineId, setResearchLineId] = useState("");
+  const [claims, setClaims] = useState<Array<{ id: string; title: string; status: string; rung: string }>>([]);
+  const [epistemicObjectId, setEpistemicObjectId] = useState("");
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     inputRef.current?.focus();
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!projectId) return;
+    void Promise.all([
+      api.listResearchLines(projectId),
+      api.listEpistemicObjects(projectId)
+    ])
+      .then(([linesResult, eoResult]) => {
+        setResearchLines(linesResult.lines);
+        setClaims(eoResult.objects.map((eo) => ({
+          id: eo.id,
+          title: eo.title,
+          status: eo.status,
+          rung: eo.rung
+        })));
+        const storedLine = sessionStorage.getItem(`activeResearchLine:${projectId}`) || "";
+        const validLine = linesResult.lines.some((line) => line.id === storedLine);
+        const nextLine = validLine ? storedLine : (linesResult.lines.find((line) => line.status === "active")?.id || "");
+        setResearchLineId(nextLine);
+        const storedClaim = sessionStorage.getItem(`activeClaim:${projectId}`) || "";
+        const validClaim = eoResult.objects.some((eo) => eo.id === storedClaim);
+        const boundClaim = nextLine
+          ? linesResult.lines.find((line) => line.id === nextLine)?.epistemicObjectId
+          : null;
+        setEpistemicObjectId(validClaim ? storedClaim : (boundClaim || ""));
+      })
+      .catch(() => {
+        setResearchLines([]);
+        setClaims([]);
+      });
   }, [projectId]);
 
   useEffect(() => {
@@ -48,7 +86,13 @@ export function ConciergeSurface({
     const text = input.trim();
     if (!text || busy) return;
     setInput("");
-    const turn = await submit(text, { frameworkId });
+    const turn = await submit(text, {
+      frameworkId,
+      depthMode,
+      researchLineId: researchLineId || undefined,
+      epistemicObjectId: epistemicObjectId || undefined,
+      pinRelated: true
+    });
     if (!turn) return;
     if (turn.intent === "navigate" && turn.descend[0]?.surface) {
       onSetSurface(turn.descend[0].surface as Surface);
@@ -56,6 +100,7 @@ export function ConciergeSurface({
       return;
     }
     if (turn.refusal) onNotice("Could not ground an answer — see suggestions on the card");
+    else if (turn.lineDelta) onNotice(`${turn.intent} ready · line +${turn.lineDelta.pinsAdded} pins`);
     else onNotice(`${turn.intent} ready`);
   }
 
@@ -74,7 +119,12 @@ export function ConciergeSurface({
   }
 
   async function handleEscalate(topic: string) {
-    const turn = await submit(`Research ${topic}`, { intentOverride: "research", frameworkId });
+    const turn = await submit(`Research ${topic}`, {
+      intentOverride: "research",
+      frameworkId,
+      depthMode,
+      researchLineId: researchLineId || undefined
+    });
     if (turn) onNotice("Escalated to research plan");
   }
 
@@ -152,6 +202,62 @@ export function ConciergeSurface({
           }}
         />
         <div className="concierge-composer-tools">
+          <label>
+            Research line
+            <select
+              value={researchLineId}
+              onChange={(event) => {
+                const next = event.target.value;
+                setResearchLineId(next);
+                if (projectId) sessionStorage.setItem(`activeResearchLine:${projectId}`, next);
+                const bound = researchLines.find((line) => line.id === next)?.epistemicObjectId;
+                if (bound) {
+                  setEpistemicObjectId(bound);
+                  if (projectId) sessionStorage.setItem(`activeClaim:${projectId}`, bound);
+                }
+              }}
+              aria-label="Active research line for Concierge"
+            >
+              <option value="">None (no attach)</option>
+              {researchLines.map((line) => (
+                <option key={line.id} value={line.id}>{line.title}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Work on Claim
+            <select
+              value={epistemicObjectId}
+              onChange={(event) => {
+                const next = event.target.value;
+                setEpistemicObjectId(next);
+                if (projectId) sessionStorage.setItem(`activeClaim:${projectId}`, next);
+              }}
+              aria-label="Active Claim for Concierge"
+            >
+              <option value="">None</option>
+              {claims.map((claim) => (
+                <option key={claim.id} value={claim.id}>{claim.title} ({claim.rung})</option>
+              ))}
+            </select>
+          </label>
+          <div className="concierge-depth-row" role="group" aria-label="Explanation depth">
+            <span className="concierge-tool-label">Depth</span>
+            <div className="depth-grid concierge-depth-grid">
+              {DEPTH_MODES.map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  className={depthMode === mode.id ? "active" : ""}
+                  disabled={busy}
+                  onClick={() => setDepthMode(mode.id)}
+                  aria-pressed={depthMode === mode.id}
+                >
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <label>
             Compare framework
             <select

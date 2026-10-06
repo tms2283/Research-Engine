@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   BookOpen,
+  Inbox,
   Layers,
   ListChecks,
   MessageCircle,
@@ -10,10 +11,11 @@ import {
   Upload
 } from "lucide-react";
 import { api } from "../api";
-import type { ProjectSnapshot, SearchResult } from "../../shared/types";
+import type { NoteRecord, ProjectSnapshot, SearchResult } from "../../shared/types";
 import { MarkdownLite } from "../components/MarkdownLite";
 import { GroundingPanel } from "../components/GroundingPanel";
 import { readFileForIngest } from "../utils/appUtils";
+import { isPopInboxProject } from "../utils/projectLabels";
 
 interface NotebookSurfaceProps {
   projectId: string;
@@ -25,8 +27,24 @@ interface NotebookSurfaceProps {
   onChanged?: () => void | Promise<void>;
   onOpenOutputs?: () => void;
   onGoToSearch?: () => void;
+  onOpenDocument?: (documentId: string) => void | Promise<void>;
   onError?: (message: string) => void;
   onNotice?: (message: string) => void;
+}
+
+function isPopNote(note: NoteRecord): boolean {
+  return note.metadataJson?.pop === true || String(note.title || "").startsWith("Explain:")
+    || String(note.title || "").startsWith("Extract:") || String(note.title || "").startsWith("Note:");
+}
+
+function popVerbLabel(note: NoteRecord): string {
+  const verb = String(note.metadataJson?.popVerb || "");
+  if (verb === "extract") return "Extract";
+  if (verb === "explain") return "Explain";
+  if (verb === "save" || verb === "note") return "Save";
+  if (note.title.startsWith("Explain:")) return "Explain";
+  if (note.title.startsWith("Extract:")) return "Extract";
+  return "Capture";
 }
 
 export default function NotebookSurface({
@@ -37,6 +55,7 @@ export default function NotebookSurface({
   onIngested,
   onOpenOutputs,
   onGoToSearch,
+  onOpenDocument,
   onError,
   onNotice
 }: NotebookSurfaceProps) {
@@ -52,6 +71,15 @@ export default function NotebookSurface({
   const visibleSources = sources.slice(0, sourceWindow);
   const scopedCount = sourceIds.length;
   const hasSources = sources.length > 0;
+  const isInbox = isPopInboxProject(snapshot?.project);
+  const recentCaptures = useMemo(() => {
+    const notes = snapshot?.notes ?? [];
+    const popNotes = notes.filter(isPopNote);
+    const list = isInbox || popNotes.length > 0 ? (popNotes.length > 0 ? popNotes : notes) : [];
+    return [...list]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 12);
+  }, [snapshot?.notes, isInbox]);
 
   async function askProject() {
     if (!question.trim()) return;
@@ -128,9 +156,13 @@ export default function NotebookSurface({
     <div className="notebook-surface flex flex-col h-full">
       <div className="surface-toolbar">
         <div>
-          <div className="eyebrow">Notebook</div>
+          <div className="eyebrow">{isInbox ? "POP capture inbox" : "Notebook"}</div>
           <h1>{snapshot?.project.name ?? "Project"}</h1>
-          <p>Ask questions across your sources, scope what counts, and track project health.</p>
+          <p>
+            {isInbox
+              ? "OS-wide and in-page captures from POP land here as sources and notes."
+              : "Ask questions across your sources, scope what counts, and track project health."}
+          </p>
         </div>
         {onOpenOutputs && hasSources && (
           <button className="primary-button" onClick={onOpenOutputs}>
@@ -139,7 +171,20 @@ export default function NotebookSurface({
         )}
       </div>
 
-      {!hasSources && (
+      {isInbox && (
+        <div className="getting-started-banner compact pop-inbox-banner">
+          <Inbox size={20} />
+          <div>
+            <strong>POP Inbox</strong>
+            <p className="chat-hint" style={{ margin: "0.35rem 0 0" }}>
+              Save with <kbd>Ctrl+Shift+S</kbd>, extract with <kbd>Ctrl+Shift+X</kbd>, accept Explain with the POP tray host.
+              Open a capture below to read it in Reader.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {!hasSources && !isInbox && (
         <div className="getting-started-banner">
           <Sparkles size={20} />
           <div>
@@ -154,6 +199,43 @@ export default function NotebookSurface({
       )}
 
       <div className="notebook-grid">
+        {(isInbox || recentCaptures.length > 0) && (
+          <section className="rail-section pop-captures-panel">
+            <div className="section-title">
+              <Inbox size={16} />
+              <span>Recent captures</span>
+            </div>
+            {recentCaptures.length === 0 ? (
+              <p className="empty-state">No captures yet — use POP Save/Extract/Explain Accept.</p>
+            ) : (
+              <div className="compact-list pop-capture-list">
+                {recentCaptures.map((note) => {
+                  const documentId = typeof note.metadataJson?.documentId === "string"
+                    ? note.metadataJson.documentId
+                    : null;
+                  const snippet = (note.content || note.body || "").replace(/\s+/g, " ").slice(0, 140);
+                  return (
+                    <button
+                      key={note.id}
+                      type="button"
+                      className="pop-capture-item"
+                      onClick={() => {
+                        if (documentId && onOpenDocument) void onOpenDocument(documentId);
+                        else onNotice?.(note.title);
+                      }}
+                    >
+                      <span className="pop-capture-verb">{popVerbLabel(note)}</span>
+                      <strong>{note.title}</strong>
+                      <span className="pop-capture-meta">{new Date(note.createdAt).toLocaleString()}</span>
+                      {snippet ? <p>{snippet}{snippet.length >= 140 ? "…" : ""}</p> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
         <section className="rail-section notebook-chat">
           <div className="section-title">
             <MessageCircle size={16} />

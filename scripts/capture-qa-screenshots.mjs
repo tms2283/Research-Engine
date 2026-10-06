@@ -22,6 +22,52 @@ async function capturePage(page, fileName) {
   console.log(`Saved ${fileName}`);
 }
 
+async function capturePopulatedInsight(page, fileName) {
+  await page.goto(`${baseUrl}/#insights`, { waitUntil: "domcontentloaded" });
+  await page.getByLabel("Insight research prompt").fill(
+    "What testable bridge connects the demo project's two domains, and what evidence would falsify it?"
+  );
+  await page.getByRole("button", { name: /Run proof-carrying breakthrough/i }).click();
+  await page.locator(".epistemic-envelope").waitFor({ state: "visible", timeout: 90000 });
+  await page.locator(".insight-results").evaluate((element) => { element.scrollTop = 0; });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await capturePage(page, fileName);
+  await page.locator(".epistemic-envelope").screenshot({
+    path: path.join(outputDir, fileName.replace(/\.png$/, "-envelope.png"))
+  });
+}
+
+async function captureIntegrityLab(page, fileName) {
+  await page.goto(`${baseUrl}/#insights`, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector(".integrity-lab", { timeout: 30000 });
+  await page.locator(".integrity-lab").evaluate((element) => {
+    element.open = true;
+    element.querySelectorAll(".integrity-instrument").forEach((instrument) => {
+      instrument.open = true;
+    });
+  });
+  await page.locator(".insight-controls").evaluate((element) => {
+    element.style.overflow = "visible";
+    element.style.height = "auto";
+    element.style.maxHeight = "none";
+  });
+  await page.locator(".insight-layout").evaluate((element) => {
+    element.style.height = "auto";
+    element.style.minHeight = "0";
+    element.style.overflow = "visible";
+  });
+  const methodSelect = page.locator(".integrity-instrument select").first();
+  await methodSelect.selectOption("causal_effect_estimation");
+  await page.waitForTimeout(300);
+  const componentHeight = await page.locator(".integrity-lab").evaluate((element) => element.scrollHeight);
+  const viewport = page.viewportSize();
+  if (viewport && componentHeight > viewport.height) {
+    await page.setViewportSize({ width: viewport.width, height: Math.min(componentHeight + 160, 6000) });
+  }
+  await page.locator(".integrity-lab").screenshot({ path: path.join(outputDir, fileName) });
+  console.log(`Saved ${fileName}`);
+}
+
 async function capture() {
   fs.mkdirSync(outputDir, { recursive: true });
   const browser = await chromium.launch({ headless: true });
@@ -33,6 +79,7 @@ async function capture() {
 
     const surfaces = [
       ["auto-research", "auto-research-desktop-1440x900.png"],
+      ["insights", "insights-desktop-1440x900.png"],
       ["graph", "graph-desktop-1440x900.png"],
       ["learning", "learning-desktop-1440x900.png"],
       ["canvas", "canvas-desktop-1440x900.png"],
@@ -44,6 +91,11 @@ async function capture() {
       await desktop.waitForTimeout(hash === "canvas" || hash === "graph" ? 3500 : 1500);
       await capturePage(desktop, fileName);
     }
+    await captureIntegrityLab(desktop, "research-integrity-lab-desktop-1440x900.png");
+
+    if (process.env.QA_RUN_INSIGHT === "1") {
+      await capturePopulatedInsight(desktop, "insights-result-desktop-1440x900.png");
+    }
 
     const mobile = await browser.newPage({ ...devices["Pixel 7"] });
     await ensureProject(mobile);
@@ -52,6 +104,15 @@ async function capture() {
     await mobile.goto(`${baseUrl}/#auto-research`, { waitUntil: "domcontentloaded" });
     await mobile.waitForTimeout(1500);
     await capturePage(mobile, "auto-research-mobile-pixel7.png");
+
+    await mobile.goto(`${baseUrl}/#insights`, { waitUntil: "domcontentloaded" });
+    await mobile.waitForTimeout(1500);
+    await capturePage(mobile, "insights-mobile-pixel7.png");
+    await captureIntegrityLab(mobile, "research-integrity-lab-mobile-pixel7.png");
+
+    if (process.env.QA_RUN_INSIGHT === "1") {
+      await capturePopulatedInsight(mobile, "insights-result-mobile-pixel7.png");
+    }
 
     console.log(`Saved QA screenshots to ${outputDir}`);
   } finally {

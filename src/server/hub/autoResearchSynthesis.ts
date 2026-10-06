@@ -1,4 +1,5 @@
 import type { AutoResearchOutlineNode } from "../../shared/types";
+import type { CoverageLedgerSnapshot, QueryFamilyState } from "./coverageLedger";
 import { callGemini } from "./providers";
 
 export interface AutoResearchNodeResult {
@@ -10,6 +11,11 @@ export interface AutoResearchNodeResult {
   findings?: string;
   linkedHits?: Array<Record<string, unknown>>;
   sourcesUsed?: string[];
+  externalCandidateFindings?: Array<Record<string, unknown>>;
+  newlyIngestedHits?: Array<Record<string, unknown>>;
+  externalAcquisitionAttempts?: Array<Record<string, unknown>>;
+  coverageLedger?: CoverageLedgerSnapshot;
+  citationSnowballLimitations?: string[];
 }
 
 function confidenceLabel(score: number | undefined, action: string): string {
@@ -47,6 +53,27 @@ export function formatNodeFindingsDeterministic(result: AutoResearchNodeResult):
   } else if (result.findings && !String(result.findings).includes("[G") && !String(result.findings).includes("[L")) {
     lines.push("");
     lines.push(String(result.findings));
+  }
+
+  const candidates = Array.isArray(result.externalCandidateFindings) ? result.externalCandidateFindings : [];
+  const acquiredHits = Array.isArray(result.newlyIngestedHits) ? result.newlyIngestedHits : [];
+  if (acquiredHits.length) {
+    lines.push("", "**Newly acquired and ingested evidence excerpts**");
+    acquiredHits.slice(0, 5).forEach((hit, index) => {
+      const title = String(hit.title || "Acquired passage");
+      const content = String(hit.content || "");
+      if (content) lines.push(formatExcerptBlock(title, content, index + 1, "A"));
+    });
+  }
+  if (candidates.length) {
+    const hasAcquiredCandidate = candidates.some((candidate) => candidate.acquisitionStatus === "ingested");
+    lines.push("", hasAcquiredCandidate
+      ? "**External discovery candidate metadata (not evidence; see acquisition ledger)**"
+      : "**External discovery candidates (not ingested; no passages were created)**");
+    candidates.slice(0, 5).forEach((candidate) => {
+      const uri = typeof candidate.uri === "string" && candidate.uri ? ` â€” ${candidate.uri}` : "";
+      lines.push(`- ${String(candidate.title || "Untitled candidate")} Â· provider ${String(candidate.sourceProvider || "unknown")}${uri}`);
+    });
   }
 
   if (action === "skip") {
@@ -103,11 +130,18 @@ export async function buildGoatAutoResearchReport(params: {
     return { ...result, findings };
   });
 
-  const gaps = enrichedResults.filter((r) => r.action === "gap_fill" && (!r.linkedHits || r.linkedHits.length === 0));
+  const gaps = enrichedResults.filter((r) =>
+    r.action === "gap_fill"
+    && (!r.linkedHits || r.linkedHits.length === 0)
+    && (!r.newlyIngestedHits || r.newlyIngestedHits.length === 0)
+  );
   const skipped = enrichedResults.filter((r) => r.action === "skip");
   const linked = enrichedResults.filter((r) => r.action === "link");
 
   const executiveSummary = await synthesizeExecutiveSummary(topic, enrichedResults);
+  const coverageLedger = enrichedResults.find((result) => result.coverageLedger)?.coverageLedger;
+  const citationSnowballLimitations = enrichedResults.find((result) => result.citationSnowballLimitations)?.citationSnowballLimitations;
+  const externalAcquisitionAttempts = enrichedResults.find((result) => result.externalAcquisitionAttempts)?.externalAcquisitionAttempts;
 
   const sections = enrichedResults.map((result) => [
     `### ${String(result.label || result.nodeId || "Branch")}`,
@@ -120,7 +154,10 @@ export async function buildGoatAutoResearchReport(params: {
   ].join("\n"));
 
   const manifest = enrichedResults.flatMap((result) => {
-    const hits = Array.isArray(result.linkedHits) ? result.linkedHits : [];
+    const hits = [
+      ...(Array.isArray(result.linkedHits) ? result.linkedHits : []),
+      ...(Array.isArray(result.newlyIngestedHits) ? result.newlyIngestedHits : [])
+    ];
     return hits.map((hit) => {
       const h = hit as Record<string, unknown>;
       return `- **${String(h.title || "Passage")}** · project \`${String(h.projectId || "")}\` · source \`${String(h.sourceId || "")}\``;
@@ -155,7 +192,10 @@ export async function buildGoatAutoResearchReport(params: {
       linkedBranches: linked.length,
       skippedBranches: skipped.length,
       gapBranches: gaps.length,
-      gapFillBranches: enrichedResults.filter((r) => r.action === "gap_fill").length
+      gapFillBranches: enrichedResults.filter((r) => r.action === "gap_fill").length,
+      coverageLedger,
+      citationSnowballLimitations,
+      externalAcquisitionAttempts
     }),
     "",
     "## Outline",
@@ -189,9 +229,12 @@ export function buildCoverageHonestySection(input: {
   skippedBranches: number;
   gapBranches: number;
   gapFillBranches: number;
+  coverageLedger?: CoverageLedgerSnapshot;
+  citationSnowballLimitations?: string[];
+  externalAcquisitionAttempts?: Array<Record<string, unknown>>;
 }): string[] {
   const localSearched = input.localHits > 0 || input.skippedBranches > 0 || input.linkedBranches > 0 || input.gapFillBranches > 0;
-  return [
+  const lines = [
     "| Tier | Status | Detail |",
     "|---|---|---|",
     `| local | ${localSearched ? "searched" : "not attempted"} | ${input.localHits} source(s) referenced · ${input.skippedBranches} skip · ${input.linkedBranches} linked · ${input.gapFillBranches} gap-fill |`,
@@ -201,4 +244,47 @@ export function buildCoverageHonestySection(input: {
     "",
     `_Honesty note: ${input.gapBranches} branch(es) still lack evidence. This report does not claim complete internet coverage._`
   ];
+  if (!input.coverageLedger) return lines;
+
+  const stateLabel = (state: QueryFamilyState): string => state === "covered" ? "searched" : state;
+  const ledger = input.coverageLedger;
+  const reasons = ledger.assessment.decision.reasons.join(", ");
+  const maximumAttempts = ledger.definition.maximumAttempts;
+  const atomicBatchOverrunCount = maximumAttempts === undefined ? 0 : Math.max(0, ledger.attempts.length - maximumAttempts);
+  lines.push(
+    "",
+    "**Coverage Ledger (external discovery process, not ingestion)**",
+    "| Query family | State | Attempts |",
+    "|---|---|---|",
+    ...ledger.assessment.queryFamilies.map((family) =>
+      `| ${family.label || family.queryFamilyId} | ${stateLabel(family.state)} | ${family.attemptCount} |`
+    ),
+    "",
+    "| Provider attempt | Status | Query family | Result count |",
+    "|---|---|---|---:|",
+    ...ledger.attempts.map((attempt) =>
+      `| ${attempt.provider} | ${attempt.status === "succeeded" ? "searched" : attempt.status} | ${attempt.queryFamilyId || "unassigned"} | ${attempt.resultCount} |`
+    ),
+    `- Provider attempts: ${ledger.attempts.length}; failed: ${ledger.assessment.gaps.failedAttemptIds.length}; inaccessible: ${ledger.assessment.gaps.inaccessibleAttemptIds.length}; unsearched query families: ${ledger.assessment.gaps.unsearchedQueryFamilyIds.length}.`,
+    `- Provider-attempt budget: ${maximumAttempts ?? "not declared"}; atomic batch overrun: ${atomicBatchOverrunCount}. Each provider diagnostic is one ledger attempt.`,
+    `- Citation snowball: ${ledger.assessment.citationSnowball.attemptCount} attempt(s), ${ledger.assessment.citationSnowball.successfulAttemptCount} successful, depth ${ledger.assessment.citationSnowball.maximumDepth}; missing directions: ${ledger.assessment.citationSnowball.missingDirections.join(", ") || "none"}.`,
+    ...(input.citationSnowballLimitations?.map((limitation) => `- Citation snowball limitation: ${limitation}`) ?? []),
+    `- Stopping reason: ${reasons}.`,
+    "- Discovery results remain candidate metadata until a listed acquisition is ingested and re-retrieved as a local passage; candidate snippets and abstracts are never evidence excerpts.",
+    "- No external universe is declared finite here, so this ledger makes no completeness or recall claim."
+  );
+  if (input.externalAcquisitionAttempts) {
+    lines.push(
+      "",
+      "**External acquisition ledger**",
+      "| Candidate | Provider | Status | Source | Document |",
+      "|---|---|---|---|---|",
+      ...input.externalAcquisitionAttempts.map((attempt) =>
+        `| ${String(attempt.title || attempt.uri || "candidate")} | ${String(attempt.sourceProvider || "unknown")} | ${String(attempt.status || "unknown")} | ${String(attempt.sourceId || "none")} | ${String(attempt.documentId || "none")} |`
+      ),
+      `- Acquisition attempts: ${input.externalAcquisitionAttempts.length}; ingested: ${input.externalAcquisitionAttempts.filter((attempt) => attempt.status === "ingested").length}; failed/inaccessible/manual review: ${input.externalAcquisitionAttempts.filter((attempt) => attempt.status !== "ingested").length}.`,
+      "- Only ingested, passage-backed retrieval results appear as evidence or in the source manifest; failed, inaccessible, and manual-review candidates remain non-citeable metadata."
+    );
+  }
+  return lines;
 }

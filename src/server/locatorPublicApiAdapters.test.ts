@@ -3,6 +3,7 @@ import { runPublicApiAdapterClass } from "./hub/locator/publicApiAdapters";
 import { LocatorQueryVariant } from "../shared/types";
 import { setupTestDb } from "./db/test-harness";
 import { providerEnv } from "./config";
+import { discoveryRegistry } from "./hub/discoveryRegistry";
 
 describe("locator public API adapters", () => {
   afterEach(() => {
@@ -59,6 +60,44 @@ describe("locator public API adapters", () => {
     expect(run?.attempted).toBe(true);
     expect(run?.variantResults.length).toBe(1);
     expect(run?.variantResults[0]?.result.sourceId).toBe("crtsh");
+  });
+
+  it("runs the real aggregate academic lane and retains provider diagnostics", async () => {
+    vi.spyOn(discoveryRegistry, "discover").mockResolvedValue({
+      results: [{
+        title: "Biomedical causal evidence",
+        uri: "https://pubmed.ncbi.nlm.nih.gov/123/",
+        description: "Academic metadata",
+        content: "Academic metadata",
+        kind: "text",
+        trustLabel: "unverified_claim",
+        sourceId: "pubmed",
+        pmid: "123",
+        score: 0.91
+      }],
+      diagnostics: {
+        providers: [{ sourceId: "pubmed", sourceName: "PubMed", status: "succeeded", resultCount: 1 }],
+        coverageGaps: [],
+        redundantRecordCount: 0,
+        uniqueProviderCount: 1,
+        selectedProviderCount: 1
+      }
+    });
+    const variant: LocatorQueryVariant = {
+      strategyId: "std.academic_metadata.v1",
+      providerClass: "academic_metadata",
+      query: "biomedical causal evidence",
+      reason: "test"
+    };
+
+    const run = await runPublicApiAdapterClass("academic_metadata", [variant], {
+      projectId: "proj_1",
+      maxResults: 12
+    });
+
+    expect(discoveryRegistry.discover).toHaveBeenCalledWith("academic", "biomedical causal evidence", 12, { perProviderLimit: 10 });
+    expect(run?.variantResults[0]).toMatchObject({ result: { sourceId: "pubmed", pmid: "123" } });
+    expect(run?.diagnostics[0]?.providers[0]).toMatchObject({ providerId: "pubmed", ok: true, resultCount: 1 });
   });
 
   it("does not query low-visibility providers while they are disabled by default", async () => {

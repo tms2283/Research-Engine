@@ -1,15 +1,18 @@
 import { DiscoveryProviderDiagnostic, DiscoveryResult } from "../../shared/types";
-import { DiscoveryProvider } from "./discoveryTypes";
+import { DiscoveryProvider, type DiscoveryOptions } from "./discoveryTypes";
 import { createDiscoveryProviders } from "./discoveryProviders";
 
 const ACADEMIC_PROVIDER_IDS = new Set([
   "academic",
-  "semanticscholar",
-  "pubmed",
   "unpaywall"
 ]);
 
-class DiscoveryRegistry {
+// The aggregate academic adapter already queries these indexes. Retain their
+// direct registry entries for explicit/internal use, but never double-call them
+// during an orchestrated academic or mixed search.
+const ACADEMIC_AGGREGATE_ALIASES = new Set(["semanticscholar", "pubmed"]);
+
+export class DiscoveryRegistry {
   private providers = new Map<string, DiscoveryProvider>();
 
   register(provider: DiscoveryProvider) {
@@ -38,11 +41,12 @@ class DiscoveryRegistry {
     ];
   }
 
-  async discover(mode: "all" | "web" | "academic", query: string, limit: number, options: any = {}) {
+  async discover(mode: "all" | "web" | "academic", query: string, limit: number, options: DiscoveryOptions = {}) {
     const rawResults: DiscoveryResult[] = [];
     const diagnostics: DiscoveryProviderDiagnostic[] = [];
 
     const activeProviders = Array.from(this.providers.values()).filter((p) => {
+      if (ACADEMIC_AGGREGATE_ALIASES.has(p.id)) return false;
       if (mode === "academic") return ACADEMIC_PROVIDER_IDS.has(p.id);
       if (mode === "web") return !ACADEMIC_PROVIDER_IDS.has(p.id);
       return true;

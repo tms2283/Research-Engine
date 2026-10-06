@@ -134,4 +134,105 @@ describe("Phase D Ingestion & Deduplication", () => {
     expect(second.document.id).toBe(first.document.id);
     expect(second.document.id).not.toBe(other.document.id);
   });
+
+  it("persists conservative appraisal for preprints, retractions, and evidence syntheses", async () => {
+    const preprint = await ingestSource({
+      projectId: handle.projectId,
+      kind: "web" as const,
+      title: "Preprint evidence",
+      uri: "https://arxiv.org/abs/2601.00001",
+      content: "This preprint reports preliminary results.",
+      trustLabel: "primary_source"
+    });
+    const retracted = await ingestSource({
+      projectId: handle.projectId,
+      kind: "text" as const,
+      title: "Retracted randomized trial",
+      content: "This article has been retracted.",
+      trustLabel: "primary_source"
+    });
+    const review = await ingestSource({
+      projectId: handle.projectId,
+      kind: "text" as const,
+      title: "Systematic review of research methods",
+      content: "A systematic review and meta-analysis of research methods.",
+      trustLabel: "primary_source"
+    });
+
+    expect(preprint.source.trustLabel).toBe("unverified_claim");
+    expect(preprint.source.metadata.sourceAppraisal).toMatchObject({
+      publicationStage: "preprint",
+      evidenceClass: "unreviewed_research"
+    });
+    expect(retracted.source.trustLabel).toBe("unverified_claim");
+    expect(retracted.source.metadata.sourceAppraisal).toMatchObject({
+      retractionStatus: "retracted",
+      usability: "exclude_by_default"
+    });
+    expect(review.source.trustLabel).toBe("web_secondary");
+    expect(review.source.metadata.sourceAppraisal).toMatchObject({
+      evidenceClass: "evidence_synthesis",
+      studyDesign: "meta_analysis"
+    });
+  });
+
+  it("requires more than a URL or source type before retaining primary_source", async () => {
+    const genericGovernmentPage = await ingestSource({
+      projectId: handle.projectId,
+      kind: "web" as const,
+      title: "Agency landing page",
+      uri: "https://example.gov/overview",
+      content: "General agency information.",
+      trustLabel: "primary_source",
+      metadata: { sourceType: "government_record" }
+    });
+    const registryRecord = await ingestSource({
+      projectId: handle.projectId,
+      kind: "web" as const,
+      title: "Registered trial protocol",
+      uri: "https://clinicaltrials.gov/study/NCT01234567",
+      content: "This registered trial protocol describes the study.",
+      trustLabel: "primary_source"
+    });
+
+    expect(genericGovernmentPage.source.trustLabel).toBe("unverified_claim");
+    expect(genericGovernmentPage.source.metadata.sourceAppraisal).toMatchObject({
+      publicationStage: "official_record"
+    });
+    expect(registryRecord.source.trustLabel).toBe("primary_source");
+    expect(registryRecord.source.metadata.sourceAppraisal).toMatchObject({
+      publicationStage: "registered_protocol",
+      evidenceClass: "primary_record"
+    });
+  });
+
+  it("stores quoted evidence units for extracted text but never for a declared abstract stub", async () => {
+    const fullText = await ingestSource({
+      projectId: handle.projectId,
+      kind: "text" as const,
+      title: "Full text source",
+      content: "The observed outcome was lower in the intervention group."
+    });
+    const abstractStub = await ingestSource({
+      projectId: handle.projectId,
+      kind: "text" as const,
+      title: "Abstract-only source",
+      content: "This abstract summarizes the intervention results.",
+      metadata: { contentScope: "abstract" }
+    });
+
+    expect(fullText.source.metadata.evidenceNormalization).toMatchObject({
+      contentState: "full_text",
+      units: [expect.objectContaining({
+        sourceId: fullText.source.id,
+        assertionKind: "quoted",
+        contentDigest: expect.stringMatching(/^sha256:/)
+      })]
+    });
+    expect(abstractStub.source.metadata.evidenceNormalization).toMatchObject({
+      contentState: "metadata_only",
+      units: [],
+      warnings: ["metadata_only_content_not_evidence"]
+    });
+  });
 });

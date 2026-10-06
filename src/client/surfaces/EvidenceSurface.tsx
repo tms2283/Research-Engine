@@ -1,4 +1,4 @@
-import { Database, FileOutput, GitBranch, Quote, Scale, StickyNote, Activity } from "lucide-react";
+import { Database, FileOutput, GitBranch, Quote, Scale, StickyNote, Activity, Table2 } from "lucide-react";
 import { api, type SearchResult, type ProjectSnapshot } from "../api";
 import { ArtifactType, CitationRecord, ClaimRecord, EgressControl, SupportStatus, RetrievalAuditRecord } from "../../shared/types";
 import { useEffect, useState } from "react";
@@ -58,6 +58,9 @@ export function EvidenceSurface({
 
   const [audits, setAudits] = useState<RetrievalAuditRecord[]>([]);
   const [claimMatrix, setClaimMatrix] = useState<{ data?: { rows?: Array<{ claim: string; support: string; sources: string[] }> } } | null>(null);
+  const [extractionQuery, setExtractionQuery] = useState("");
+  const [extractionBusy, setExtractionBusy] = useState(false);
+  const [extractionTable, setExtractionTable] = useState<Awaited<ReturnType<typeof api.buildExtractionTable>> | null>(null);
 
   useEffect(() => {
     if (projectId) {
@@ -76,6 +79,23 @@ export function EvidenceSurface({
       await onChanged();
     } catch (caught) {
       onError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }
+
+  async function runExtractionTable() {
+    if (!projectId) return;
+    setExtractionBusy(true);
+    try {
+      const result = await api.buildExtractionTable({
+        projectId,
+        query: extractionQuery.trim() || "research evidence",
+        sourceIds: sources.map((source) => source.id)
+      });
+      setExtractionTable(result);
+    } catch (caught) {
+      onError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setExtractionBusy(false);
     }
   }
 
@@ -174,6 +194,51 @@ export function EvidenceSurface({
           </div>
         </section>
       )}
+      <section className="evidence-extraction-panel">
+        <div className="section-title"><Table2 size={16} /><span>Extraction table</span></div>
+        <p className="chat-hint">Pull structured columns (method, sample size, finding, limitation) from passages with citation indices.</p>
+        <div className="toolbar-actions inline-toolbar">
+          <input
+            type="text"
+            className="search-input"
+            placeholder="Topic or query (optional)"
+            value={extractionQuery}
+            onChange={(event) => setExtractionQuery(event.target.value)}
+          />
+          <button type="button" className="primary-button" disabled={extractionBusy || !sources.length} onClick={() => void runExtractionTable()}>
+            {extractionBusy ? "Extracting…" : "Build table"}
+          </button>
+        </div>
+        {extractionTable && (
+          <>
+            <p className="muted">{extractionTable.coverageNote}</p>
+            <div className="evidence-table extraction-table">
+              <div className="table-head">
+                <span>Source</span>
+                {extractionTable.columns.map((column) => (
+                  <span key={column.id}>{column.label}</span>
+                ))}
+              </div>
+              {extractionTable.rows.slice(0, 20).map((row) => (
+                <div key={`${row.passageId}-${row.sourceId}`} className="table-row">
+                  <span>{row.sourceTitle}</span>
+                  {extractionTable.columns.map((column) => {
+                    const cell = row.cells.find((entry) => entry.columnId === column.id);
+                    return (
+                      <span key={column.id}>
+                        {cell ? `${cell.value} [${cell.citationIndex}]` : "—"}
+                      </span>
+                    );
+                  })}
+                </div>
+              ))}
+              {!extractionTable.rows.length && (
+                <div className="table-row"><span>No rows matched your corpus.</span></div>
+              )}
+            </div>
+          </>
+        )}
+      </section>
       <div className="evidence-table claim-table">
         <div className="table-head"><span>Claim</span><span>Status</span><span>Challenge</span></div>
         {claims.map((claim) => (

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bot, Pause, Play, Square } from "lucide-react";
 import { api, type AgentRunBundle, type AgentStep } from "../api";
+import type { InstrumentReading } from "../../shared/instrument";
 import { AutonomyLevel, Project } from "../../shared/types";
 import { parseJsonish } from "../utils/appUtils";
 import { findAgentRunReportArtifact } from "../utils/agentRunArtifacts";
@@ -43,6 +44,27 @@ export function AgentsSurface({
   const [focusNodes, setFocusNodes] = useState<Array<{ id: string; kind: string; label: string }>>([]);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [completedRun, setCompletedRun] = useState<{ runId: string; goal: string; reportArtifactId?: string } | null>(null);
+  const [researchLines, setResearchLines] = useState<Array<{ id: string; title: string; goal: string; status: string; epistemicObjectId?: string | null }>>([]);
+  const [lineTitle, setLineTitle] = useState("");
+  const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
+  const [lineCompact, setLineCompact] = useState<Record<string, unknown> | null>(null);
+  const [todoDraft, setTodoDraft] = useState("");
+  const [agentCapNote, setAgentCapNote] = useState("");
+  const [instrument, setInstrument] = useState<InstrumentReading | null>(null);
+  const [instrumentError, setInstrumentError] = useState("");
+  const [lineEvents, setLineEvents] = useState<Array<{ kind: string; message: string; createdAt: string }>>([]);
+  const [claimTimeline, setClaimTimeline] = useState<Array<{
+    id: string;
+    kind: string;
+    message: string;
+    diff?: Record<string, { before: unknown; after: unknown }>;
+    createdAt: string;
+  }>>([]);
+  const [claimAblation, setClaimAblation] = useState<{
+    methods: Array<{ id: string; role: string }>;
+    claims: Array<{ text: string; dependsOn: string[]; survivesIfRemoved: Record<string, boolean> }>;
+    note: string;
+  } | null>(null);
   const closeStreamRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -54,7 +76,46 @@ export function AgentsSurface({
       setWorkspaceHints([]);
       setFocusNodes([]);
     });
+    void api.listResearchLines(project.id)
+      .then((result) => setResearchLines(result.lines))
+      .catch(() => setResearchLines([]));
+    void api.agentCapabilities()
+      .then((caps) => setAgentCapNote(`${caps.toolCount} agent tools · cognition ${caps.cognition.activeProviderId} · acquisition ${caps.acquisition.status}`))
+      .catch(() => setAgentCapNote(""));
+    setInstrument(null);
+    setInstrumentError("");
+    void api.instrument(project.id)
+      .then((reading) => {
+        setInstrument(reading);
+        setInstrumentError("");
+      })
+      .catch((caught) => {
+        setInstrument(null);
+        setInstrumentError(caught instanceof Error ? caught.message : String(caught));
+      });
   }, [project?.id, runs.length]);
+
+  useEffect(() => {
+    if (!selectedLineId) {
+      setLineCompact(null);
+      setLineEvents([]);
+      setClaimTimeline([]);
+      setClaimAblation(null);
+      return;
+    }
+    setClaimTimeline([]);
+    setClaimAblation(null);
+    void api.getResearchLine(selectedLineId, "compact")
+      .then(setLineCompact)
+      .catch(() => setLineCompact(null));
+    void api.getResearchLine(selectedLineId, "log")
+      .then((result) => {
+        const events = Array.isArray(result.events) ? result.events as Array<{ kind: string; message: string; createdAt: string }> : [];
+        setLineEvents(events);
+      })
+      .catch(() => setLineEvents([]));
+    if (project?.id) sessionStorage.setItem(`activeResearchLine:${project.id}`, selectedLineId);
+  }, [selectedLineId, researchLines.length, project?.id]);
 
   useEffect(() => {
     setGoal("");
@@ -163,6 +224,38 @@ export function AgentsSurface({
     }
   }
 
+  async function createLine() {
+    if (!project?.id || !lineTitle.trim()) return;
+    try {
+      const result = await api.createResearchLine({ projectId: project.id, title: lineTitle.trim(), goal: goal.trim() || undefined });
+      setLineTitle("");
+      setSelectedLineId(result.line.id);
+      const listed = await api.listResearchLines(project.id);
+      setResearchLines(listed.lines);
+      onNotice?.("Research Line created");
+    } catch (caught) {
+      onError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }
+
+  async function addTodo() {
+    if (!selectedLineId || !todoDraft.trim()) return;
+    try {
+      await api.addResearchLineNode(selectedLineId, { kind: "todo", content: todoDraft.trim(), status: "open" });
+      setTodoDraft("");
+      setLineCompact(await api.getResearchLine(selectedLineId, "compact"));
+    } catch (caught) {
+      onError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }
+
+  const compactTodos = Array.isArray(lineCompact?.todos) ? lineCompact.todos as Array<{ content: string; status: string }> : [];
+  const compactPins = Array.isArray(lineCompact?.pins) ? lineCompact.pins as Array<{ citationLabel: string; anchorHealth: string }> : [];
+  const compactGaps = Array.isArray(lineCompact?.gaps) ? lineCompact.gaps as Array<{ content: string }> : [];
+  const boundClaim = lineCompact?.claim && typeof lineCompact.claim === "object"
+    ? lineCompact.claim as { id: string; displayLabel: string; title: string; rung: string; status: string; thesisText?: string }
+    : null;
+
   return (
     <div className="agents-surface">
       <div className="surface-toolbar">
@@ -170,8 +263,209 @@ export function AgentsSurface({
           <span className="eyebrow">Agentic Research Studio</span>
           <h1>Inspectable Pipelines</h1>
           <p>Scout · Structurer · Skeptic · Synthesizer · Explainer · Visualizer</p>
+          {agentCapNote && <p className="chat-hint">{agentCapNote}</p>}
         </div>
       </div>
+
+      <section className="research-lines-panel" aria-label="Instrument">
+        <div className="section-title"><span>Instrument</span></div>
+        {instrumentError && <p className="chat-hint">{instrumentError}</p>}
+        {!instrument && !instrumentError && <p className="muted">Reading the project.</p>}
+        {instrument && (
+          <>
+            <p className="chat-hint">{instrument.narration}</p>
+            <div className="claim-chip-row">
+              <span className="mode-chip">{instrument.move.execution}</span>
+              <strong>{instrument.move.label}</strong>
+            </div>
+            <p>{instrument.move.because}</p>
+            <p className="muted">Wrong move if: {instrument.move.undoneIf}</p>
+            {instrument.custody.brake && <p className="chat-hint">{instrument.custody.brake}</p>}
+            {instrument.focus && (
+              <p className="muted">
+                {instrument.focus.title} · {instrument.focus.rung}
+                {instrument.focus.missing.length ? ` · missing ${instrument.focus.missing.join(", ")}` : ""}
+              </p>
+            )}
+            <ul className="compact-list">
+              {instrument.forbidden.map((rule) => <li key={rule} className="muted">{rule}</li>)}
+            </ul>
+          </>
+        )}
+      </section>
+
+      <section className="research-lines-panel" aria-label="Research lines">
+        <div className="section-title"><Bot size={16} /><span>Research Lines</span></div>
+        <p className="chat-hint">Durable working sets for multi-step human+AI research — pins, outline, todos, gaps, glass-box log.</p>
+        <div className="toolbar-actions inline-toolbar">
+          <input
+            type="text"
+            value={lineTitle}
+            onChange={(event) => setLineTitle(event.target.value)}
+            placeholder="New research line title"
+          />
+          <button type="button" className="primary-button" disabled={!lineTitle.trim() || !project} onClick={() => void createLine()}>
+            Create line
+          </button>
+        </div>
+        <div className="compact-list">
+          {researchLines.map((line) => (
+            <button
+              key={line.id}
+              type="button"
+              className={`mini-item research-line-chip ${selectedLineId === line.id ? "active" : ""}`}
+              onClick={() => setSelectedLineId(line.id)}
+            >
+              <strong>{line.title}</strong>
+              <span>{line.status}{line.goal ? ` · ${line.goal.slice(0, 80)}` : ""}</span>
+            </button>
+          ))}
+          {!researchLines.length && <p className="muted">No research lines yet — create one to keep agent work coherent.</p>}
+        </div>
+        {selectedLineId && (
+          <div className="research-line-detail">
+            {boundClaim ? (
+              <div className="claim-chip-row" aria-label="Bound Claim">
+                <span className="mode-chip">{boundClaim.displayLabel}</span>
+                <strong>{boundClaim.title}</strong>
+                <span className="muted">{boundClaim.rung} · {boundClaim.status}</span>
+                {boundClaim.thesisText && <p className="muted">{boundClaim.thesisText.slice(0, 160)}</p>}
+                <div className="toolbar-actions inline-toolbar">
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => {
+                      void api.getEpistemicTimeline(boundClaim.id)
+                        .then((timeline) => {
+                          setClaimTimeline(timeline.events);
+                          onNotice?.(`Claim timeline · ${timeline.events.length} events`);
+                        })
+                        .catch((caught) => onError(caught instanceof Error ? caught.message : String(caught)));
+                    }}
+                  >
+                    Timeline
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => {
+                      void api.getEpistemicAblation(boundClaim.id)
+                        .then((ablation) => {
+                          setClaimAblation(ablation);
+                          onNotice?.(ablation.note.slice(0, 80));
+                        })
+                        .catch((caught) => onError(caught instanceof Error ? caught.message : String(caught)));
+                    }}
+                  >
+                    Ablation
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => {
+                      void api.exportEpistemicObject(boundClaim.id)
+                        .then((bundle) => {
+                          const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+                          const url = URL.createObjectURL(blob);
+                          const anchor = document.createElement("a");
+                          anchor.href = url;
+                          anchor.download = `${boundClaim.id}.eo.bundle.json`;
+                          anchor.click();
+                          URL.revokeObjectURL(url);
+                          onNotice?.("Claim bundle exported");
+                        })
+                        .catch((caught) => onError(caught instanceof Error ? caught.message : String(caught)));
+                    }}
+                  >
+                    Export
+                  </button>
+                </div>
+                {claimTimeline.length > 0 && (
+                  <div className="claim-timeline" aria-label="Claim timeline">
+                    <strong>Claim timeline</strong>
+                    {claimTimeline.slice(-8).map((event) => (
+                      <p key={event.id} className="muted">
+                        <span className="mode-chip">{event.kind}</span> {event.message}
+                        {event.diff?.thesisText ? " · thesis changed" : ""}
+                      </p>
+                    ))}
+                  </div>
+                )}
+                {claimAblation && (
+                  <div className="claim-ablation" aria-label="Method ablation">
+                    <strong>Ablation</strong>
+                    <p className="muted">{claimAblation.note}</p>
+                    <p className="muted">Methods: {claimAblation.methods.map((method) => method.id).join(", ") || "none"}</p>
+                    {claimAblation.claims.slice(0, 3).map((claim) => (
+                      <p key={claim.text} className="muted">
+                        {claim.text.slice(0, 100)} · depends on {claim.dependsOn.join(", ") || "—"}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="muted">No Claim bound — run Breakthrough Mode or mint an Epistemic Object for this line.</p>
+            )}
+            <div className="stats-grid">
+              <div className="metric"><small>Pins</small><strong>{compactPins.length}</strong></div>
+              <div className="metric"><small>Todos</small><strong>{compactTodos.length}</strong></div>
+              <div className="metric"><small>Gaps</small><strong>{compactGaps.length}</strong></div>
+            </div>
+            {compactPins.slice(0, 4).map((pin, index) => (
+              <span key={`${pin.citationLabel}-${index}`} className="mode-chip">{pin.citationLabel} ({pin.anchorHealth})</span>
+            ))}
+            <div className="toolbar-actions inline-toolbar">
+              <input type="text" value={todoDraft} onChange={(event) => setTodoDraft(event.target.value)} placeholder="Add todo to this line" />
+              <button type="button" disabled={!todoDraft.trim()} onClick={() => void addTodo()}>Add todo</button>
+            </div>
+            {compactTodos.slice(0, 5).map((todo, index) => (
+              <p key={`${todo.content}-${index}`} className="muted">☐ {todo.content}</p>
+            ))}
+            <div className="research-line-log" aria-label="Glass-box event log">
+              <strong>Glass-box log</strong>
+              {lineEvents.slice(0, 12).map((event, index) => (
+                <p key={`${event.createdAt}-${index}`} className="muted">
+                  <span className="mode-chip">{event.kind}</span> {event.message}
+                </p>
+              ))}
+              {!lineEvents.length && <p className="muted">No events yet — Concierge turns and tool actions will appear here.</p>}
+            </div>
+            {project?.id && (
+              <div className="toolbar-actions inline-toolbar">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => {
+                    void api.closeStructuralGap({ projectId: project.id, researchLineId: selectedLineId })
+                      .then(async () => {
+                        setLineCompact(await api.getResearchLine(selectedLineId, "compact"));
+                        const log = await api.getResearchLine(selectedLineId, "log");
+                        setLineEvents(Array.isArray(log.events) ? log.events as Array<{ kind: string; message: string; createdAt: string }> : []);
+                        onNotice?.("Gap-close plan drafted onto this line");
+                      })
+                      .catch((caught) => onError(caught instanceof Error ? caught.message : String(caught)));
+                  }}
+                >
+                  Close top graph gap
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => {
+                    void api.memoryExport(project.id, 40)
+                      .then((result) => onNotice?.(`Memory export: ${result.count} entries (${result.contract})`))
+                      .catch((caught) => onError(caught instanceof Error ? caught.message : String(caught)));
+                  }}
+                >
+                  Export MemoryLog-shaped
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
       <div className="agent-composer">
         <textarea value={goal} onChange={(event) => setGoal(event.target.value)} placeholder="Research goal" rows={4} />
         <div className="mode-row">

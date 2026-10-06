@@ -129,7 +129,13 @@ function dedupedVariants(variants: LocatorQueryVariant[]): LocatorQueryVariant[]
 }
 
 function sanitizedProviderClasses(input: LocatorPlannerInput): LocatorProviderClass[] {
-  const base = (input.providerClasses && input.providerClasses.length > 0 ? input.providerClasses : defaultLocatorProviderClasses());
+  const explicit = Boolean(input.providerClasses && input.providerClasses.length > 0);
+  let base = explicit ? input.providerClasses! : defaultLocatorProviderClasses();
+  if (!explicit && (input.sourceMode === "academic" || input.mode === "academic")) {
+    base = base.filter((providerClass) => providerClass === "academic_metadata" || providerClass === "local_index");
+  } else if (!explicit && (input.sourceMode === "web" || input.mode === "web")) {
+    base = base.filter((providerClass) => providerClass === "web_search" || providerClass === "local_index");
+  }
   if (!input.includeExternal) {
     return base.filter((pc) => pc === "local_index");
   }

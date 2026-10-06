@@ -1,5 +1,7 @@
 import * as cheerio from "cheerio";
 import type { Source, SourceKind } from "../shared/types";
+import { providerEnv } from "./config";
+import { appraiseSource } from "./hub/sourceAppraisal";
 
 export interface AcademicDiscoverySource {
   id: string;
@@ -33,6 +35,10 @@ export interface AcademicDiscoveryResult {
   sourceName?: string;
   dedupeKey: string;
   score: number;
+  /** Stable PubMed identity even when the preferred navigation URI is a DOI. */
+  pmid?: string;
+  /** Bounded metadata-query provenance; this candidate is not ingested evidence. */
+  queryProvenance?: AcademicQueryProvenance;
   redundancyCount?: number;
   supportingRepeats?: AcademicDiscoveryRepeat[];
 }
@@ -56,13 +62,13 @@ export interface AcademicDiscoveryProvider {
 export interface AcademicProviderDiagnostic {
   sourceId: string;
   sourceName: string;
-  status: "succeeded" | "failed" | "empty";
+  status: "succeeded" | "failed" | "empty" | "inaccessible" | "rate_limited";
   resultCount: number;
   error?: string;
 }
 
 export interface AcademicCoverageGap {
-  kind: "provider_failed" | "low_provider_diversity" | "no_results";
+  kind: "provider_failed" | "provider_inaccessible" | "provider_rate_limited" | "low_provider_diversity" | "no_results";
   label: string;
   detail: string;
 }
@@ -83,7 +89,30 @@ export interface AcademicDiscoveryReport {
 export interface AcademicDiscoveryOptions {
   sourceIds?: string[];
   providers?: AcademicDiscoveryProvider[];
+  /** Explicit deeper metadata pool for evaluation/synthesis; hard capped at 50. */
+  perProviderLimit?: number;
 }
+
+export interface AcademicQueryProvenance {
+  providerId: string;
+  endpoint: string;
+  query: string;
+  pageCount: number;
+  cursorsVisited: string[];
+  resultBudget: number;
+  metadataOnly: true;
+}
+
+export interface OpenAlexRequestBudget {
+  /** The maximum cursor pages to call (hard capped at 3). */
+  maxPages?: number;
+  /** The maximum unique metadata candidates to return (hard capped at 20). */
+  maxResults?: number;
+  /** Internal/test injection; normal discovery reads OPENALEX_API_KEY instead. */
+  apiKey?: string;
+}
+
+export type AcademicFetch = (input: URL, init?: RequestInit) => Promise<Response>;
 
 type JsonRecord = Record<string, unknown>;
 export type QualitySourceAccessType = "public_api" | "crawlable_site" | "repository" | "reference";
@@ -244,6 +273,24 @@ export const ACADEMIC_DISCOVERY_SOURCES: AcademicDiscoverySource[] = [
   }
 ];
 
+/**
+ * Explicitly selected only. OpenAlex's official API now requires an API key,
+ * so it must never be silently added to no-setup discovery runs.
+ */
+export const OPTIONAL_ACADEMIC_DISCOVERY_SOURCES: AcademicDiscoverySource[] = [{
+  id: "openalex",
+  name: "OpenAlex Works API",
+  url: "https://api.openalex.org/works",
+  category: "Multi-Disciplinary",
+  accessType: "public_api",
+  queryStatus: "active_connector",
+  queryStrategy: "rest_json",
+  queryTemplate: "https://api.openalex.org/works?search={query}&per-page={limit}&cursor=*&api_key={configured}",
+  documentationUrl: "https://developers.openalex.org/api-reference/introduction",
+  requiresManualSetup: true,
+  qualityNote: "Keyed, metadata-only scholarly works search. API keys are required by OpenAlex; candidates remain metadata stubs until ingestion."
+}];
+
 const EXTRA_QUALITY_SOURCES: AcademicDiscoverySource[] = [
   source("pew-research", "Pew Research Center", "https://www.pewresearch.org/", "Multi-Disciplinary", "crawlable_site", "site_search", "site_search", "Nonpartisan public opinion and social research reports."),
   source("internet-archive-scholar", "Internet Archive Scholar", "https://scholar.archive.org/", "Multi-Disciplinary", "public_api", "adapter_ready", "rest_json", "Search index for scholarly materials preserved by the Internet Archive."),
@@ -380,11 +427,15 @@ const ACADEMIC_PROVIDER_FETCHERS: Record<string, (query: string, limit: number) 
   doaj: fetchDoaj,
   "nasa-ntrs": fetchNasaNtrs,
   "internet-archive": fetchInternetArchive,
-  "open-library": fetchOpenLibrary
+  "open-library": fetchOpenLibrary,
+  openalex: fetchOpenAlex
 };
 
 export function resolveAcademicProviderSelection(sourceIds?: string[]): AcademicDiscoveryProvider[] {
-  const active = ACADEMIC_DISCOVERY_SOURCES.map((source) => {
+  const selectableSources = sourceIds?.length
+    ? [...ACADEMIC_DISCOVERY_SOURCES, ...OPTIONAL_ACADEMIC_DISCOVERY_SOURCES]
+    : ACADEMIC_DISCOVERY_SOURCES;
+  const active = selectableSources.map((source) => {
     const fetch = ACADEMIC_PROVIDER_FETCHERS[source.id];
     if (!fetch) throw new Error(`No fetcher registered for academic source id: ${source.id}`);
     return { id: source.id, source, fetch };
@@ -398,10 +449,18 @@ export function resolveAcademicProviderSelection(sourceIds?: string[]): Academic
 }
 
 export async function discoverAcademicIndexReport(query: string, limit: number, options: AcademicDiscoveryOptions = {}): Promise<AcademicDiscoveryReport> {
-  const perProviderLimit = Math.max(1, Math.min(5, limit));
+  const defaultPerProviderLimit = Math.max(1, Math.min(5, limit));
+  const explicitPerProviderLimit = options.perProviderLimit === undefined
+    ? null
+    : validateAcademicProviderLimit(options.perProviderLimit, limit);
+  const perProviderLimit = explicitPerProviderLimit ?? defaultPerProviderLimit;
   const providers = options.providers ?? resolveAcademicProviderSelection(options.sourceIds);
   const settled = await Promise.allSettled(providers.map((provider) => {
-    const providerLimit = provider.id === "semanticscholar" ? Math.min(3, perProviderLimit) : perProviderLimit;
+    const providerLimit = provider.id === "semanticscholar"
+      ? Math.min(3, perProviderLimit)
+      : explicitPerProviderLimit !== null
+        ? perProviderLimit
+        : provider.id === "pubmed" ? Math.max(perProviderLimit, Math.min(10, limit)) : perProviderLimit;
     return provider.fetch(query, providerLimit);
   }));
   const groups = settled.map((result) => result.status === "fulfilled" ? result.value : []);
@@ -416,6 +475,13 @@ export async function discoverAcademicIndex(query: string, limit: number, option
   return (await discoverAcademicIndexReport(query, limit, options)).results;
 }
 
+function validateAcademicProviderLimit(value: number, resultLimit: number): number {
+  if (!Number.isInteger(value) || value < 1 || value > 50) {
+    throw new Error("Academic perProviderLimit must be an integer from 1 through 50.");
+  }
+  return Math.min(value, Math.max(1, resultLimit));
+}
+
 export function buildAcademicDiscoveryDiagnostics(
   providers: AcademicDiscoveryProvider[],
   settled: Array<PromiseSettledResult<AcademicDiscoveryResult[]>>,
@@ -424,10 +490,11 @@ export function buildAcademicDiscoveryDiagnostics(
   const diagnostics = providers.map((provider, index): AcademicProviderDiagnostic => {
     const result = settled[index];
     if (!result || result.status === "rejected") {
+      const status = academicDiagnosticStatus(result?.reason);
       return {
         sourceId: provider.id,
         sourceName: provider.source.name,
-        status: "failed",
+        status,
         resultCount: 0,
         error: errorMessage(result?.reason)
       };
@@ -441,6 +508,8 @@ export function buildAcademicDiscoveryDiagnostics(
   });
   const uniqueProviderCount = new Set(merged.map((result) => result.sourceId)).size;
   const failedProviders = diagnostics.filter((provider) => provider.status === "failed");
+  const inaccessibleProviders = diagnostics.filter((provider) => provider.status === "inaccessible");
+  const rateLimitedProviders = diagnostics.filter((provider) => provider.status === "rate_limited");
   const redundantRecordCount = merged.reduce((total, result) => total + Math.max(0, (result.redundancyCount ?? 1) - 1), 0);
   const coverageGaps: AcademicCoverageGap[] = [];
 
@@ -456,6 +525,20 @@ export function buildAcademicDiscoveryDiagnostics(
       kind: "provider_failed",
       label: "Some indexes failed",
       detail: `${failedProviders.length} selected academic index${failedProviders.length === 1 ? "" : "es"} failed or timed out.`
+    });
+  }
+  if (inaccessibleProviders.length) {
+    coverageGaps.push({
+      kind: "provider_inaccessible",
+      label: "Some indexes are inaccessible",
+      detail: `${inaccessibleProviders.length} selected academic index${inaccessibleProviders.length === 1 ? " is" : "es are"} unavailable without required access or authorization.`
+    });
+  }
+  if (rateLimitedProviders.length) {
+    coverageGaps.push({
+      kind: "provider_rate_limited",
+      label: "Some indexes were rate limited",
+      detail: `${rateLimitedProviders.length} selected academic index${rateLimitedProviders.length === 1 ? " was" : "es were"} rate limited; coverage is incomplete until retried.`
     });
   }
   if (merged.length && providers.length > 1 && uniqueProviderCount < Math.min(3, providers.length)) {
@@ -528,6 +611,7 @@ export function mergeAcademicResults(results: AcademicDiscoveryResult[], limit: 
   for (const cluster of clusters) {
     const ranked = [...cluster.results].sort((left, right) => right.score - left.score);
     const representative = { ...ranked[0] };
+    representative.pmid ??= ranked.find((candidate) => candidate.pmid)?.pmid;
     if (ranked.length > 1) {
       representative.redundancyCount = ranked.length;
       representative.supportingRepeats = ranked.slice(1).map((repeat) => repeatMetadata(representative, repeat));
@@ -727,10 +811,12 @@ export function normalizeArxivFeed(xml: string): AcademicDiscoveryResult[] {
 export function normalizeEuropePmcResults(items: JsonRecord[]): AcademicDiscoveryResult[] {
   return items.map((item) => {
     const doi = cleanText(asString(item.doi));
-    const pmid = cleanText(asString(item.pmid));
+    const pmidValue = cleanText(asString(item.pmid));
+    const pmid = /^\d+$/.test(pmidValue) ? pmidValue : "";
     const pmcid = cleanText(asString(item.pmcid));
     const uri = normalizeDoiUri(doi) || (pmcid ? `https://pmc.ncbi.nlm.nih.gov/articles/${pmcid}/` : pmid ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/` : null);
-    return academicCard({
+    return {
+      ...academicCard({
       sourceId: "europepmc",
       sourceLabel: "Europe PMC",
       title: cleanText(asString(item.title)) || "Untitled Europe PMC result",
@@ -741,7 +827,9 @@ export function normalizeEuropePmcResults(items: JsonRecord[]): AcademicDiscover
       venue: cleanText(asString(item.journalTitle)),
       abstract: stripMarkup(asString(item.abstractText)),
       score: 86
-    });
+      }),
+      ...(pmid ? { pmid } : {})
+    };
   }).filter(hasTitle);
 }
 
@@ -807,6 +895,7 @@ export function normalizeNasaNtrsResults(items: JsonRecord[]): AcademicDiscovery
       year: yearFromIsoish(item.modified) || yearFromIsoish(item.created) || yearFromIsoish(item.distributionDate),
       venue: cleanText(asString(firstPublication?.publicationName)) || cleanText(asString(item.stiTypeDetails)) || cleanText(asString(item.stiType)),
       abstract: cleanText(asString(item.abstract)) || cleanText(asString(item.distribution)) || "NASA STI citation metadata.",
+      appraisalMetadata: { sourceType: "government_record" },
       score: 77
     });
   }).filter(hasTitle);
@@ -869,14 +958,15 @@ function normalizeSemanticScholarResults(items: JsonRecord[]): AcademicDiscovery
   }).filter(hasTitle);
 }
 
-function normalizePubMedSummaries(result: JsonRecord): AcademicDiscoveryResult[] {
+export function normalizePubMedSummaries(result: JsonRecord): AcademicDiscoveryResult[] {
   const ids = asArray<string>(result.uids);
   return ids.map((pubmedId) => {
     const item = isRecord(result[pubmedId]) ? result[pubmedId] : {};
     const articleIds = asArray<JsonRecord>(item.articleids);
     const doi = cleanText(asString(articleIds.find((id) => asString(id.idtype) === "doi")?.value));
     const pubdate = cleanText(asString(item.pubdate));
-    return academicCard({
+    return {
+      ...academicCard({
       sourceId: "pubmed",
       sourceLabel: "PubMed",
       title: cleanText(asString(item.title)) || "Untitled PubMed result",
@@ -887,11 +977,13 @@ function normalizePubMedSummaries(result: JsonRecord): AcademicDiscoveryResult[]
       venue: cleanText(asString(item.fulljournalname)) || cleanText(asString(item.source)),
       abstract: "PubMed citation metadata. Import stores the citation stub; add full text or a PDF for passage-level analysis.",
       score: 84
-    });
+      }),
+      pmid: pubmedId
+    };
   }).filter(hasTitle);
 }
 
-function normalizeClinicalTrials(studies: JsonRecord[]): AcademicDiscoveryResult[] {
+export function normalizeClinicalTrials(studies: JsonRecord[]): AcademicDiscoveryResult[] {
   return studies.map((study) => {
     const protocol = isRecord(study.protocolSection) ? study.protocolSection : {};
     const identification = isRecord(protocol.identificationModule) ? protocol.identificationModule : {};
@@ -949,10 +1041,11 @@ async function fetchEuropePmc(query: string, limit: number) {
 async function fetchPubMed(query: string, limit: number) {
   const searchUrl = new URL("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi");
   searchUrl.searchParams.set("db", "pubmed");
-  searchUrl.searchParams.set("term", query);
+  searchUrl.searchParams.set("term", normalizePubMedSearchQuery(query));
   searchUrl.searchParams.set("retmax", String(limit));
   searchUrl.searchParams.set("retmode", "json");
-  const search = await fetchJson(searchUrl);
+  searchUrl.searchParams.set("sort", "relevance");
+  const search = await fetchNcbiJson(searchUrl);
   const idList = isRecord(search.esearchresult) ? asArray<string>(search.esearchresult.idlist) : [];
   if (!idList.length) return [];
 
@@ -960,7 +1053,7 @@ async function fetchPubMed(query: string, limit: number) {
   summaryUrl.searchParams.set("db", "pubmed");
   summaryUrl.searchParams.set("id", idList.join(","));
   summaryUrl.searchParams.set("retmode", "json");
-  const summary = await fetchJson(summaryUrl);
+  const summary = await fetchNcbiJson(summaryUrl);
   return normalizePubMedSummaries(isRecord(summary.result) ? summary.result : {});
 }
 
@@ -1030,6 +1123,135 @@ async function fetchOpenLibrary(query: string, limit: number) {
   return normalizeOpenLibraryDocs(asArray<JsonRecord>(data.docs));
 }
 
+/** Removes question grammar that PubMed can misinterpret as an author field. */
+export function normalizePubMedSearchQuery(query: string): string {
+  const cleaned = cleanText(query);
+  if (!cleaned) return cleaned;
+  if (/\[[a-z ]+\]/i.test(cleaned) || /\b(?:AND|OR|NOT)\b/.test(cleaned) || /"[^"]+"/.test(cleaned)) return cleaned;
+  const stopWords = new Set([
+    "a", "an", "and", "are", "be", "could", "describe", "does", "for", "how",
+    "in", "included", "is", "of", "on", "the", "their", "to", "used", "usefulness",
+    "what", "when", "where", "which", "who", "why", "with", "would"
+  ]);
+  const tokens = cleaned.match(/[A-Za-z0-9][A-Za-z0-9+._-]*/g) ?? [];
+  const selected = tokens.filter((token) => !stopWords.has(token.toLowerCase()));
+  return selected.join(" ") || cleaned;
+}
+
+/** Normalizes bibliographic fields only; OpenAlex candidate links are never fetched here. */
+export function normalizeOpenAlexWorks(items: JsonRecord[]): AcademicDiscoveryResult[] {
+  return items.map((item) => {
+    const doi = cleanText(asString(item.doi)).replace(/^doi:/i, "");
+    const openAlexId = normalizeOpenAlexId(asString(item.id));
+    const location = isRecord(item.primary_location) ? item.primary_location : {};
+    const source = isRecord(location.source) ? location.source : {};
+    const title = cleanText(asString(item.title)) || openAlexId || "Untitled OpenAlex result";
+    const citationCount = Math.max(0, numberFromUnknown(item.cited_by_count) || 0);
+    return academicCard({
+      sourceId: "openalex",
+      sourceLabel: "OpenAlex",
+      title,
+      uri: normalizeDoiUri(doi) || openAlexId || normalizeHttpUri(asString(location.landing_page_url)),
+      doi,
+      authors: asArray<JsonRecord>(item.authorships)
+        .map((authorship) => isRecord(authorship.author) ? cleanText(asString(authorship.author.display_name)) : "")
+        .filter(Boolean)
+        .slice(0, 4),
+      year: numberFromUnknown(item.publication_year) || yearFromIsoish(item.publication_date),
+      venue: cleanText(asString(source.display_name)),
+      abstract: reconstructOpenAlexAbstract(item.abstract_inverted_index),
+      appraisalMetadata: { sourceType: "bibliographic_metadata", metadataOnly: true },
+      score: 70 + Math.min(20, Math.round(Math.log10(citationCount + 1) * 5))
+    });
+  }).filter(hasTitle);
+}
+
+/** A typed error permits reports to distinguish access and quota gaps from ordinary failures. */
+class AcademicProviderRequestError extends Error {
+  constructor(
+    message: string,
+    readonly diagnosticStatus: "failed" | "inaccessible" | "rate_limited"
+  ) {
+    super(message);
+    this.name = "AcademicProviderRequestError";
+  }
+}
+
+async function fetchOpenAlex(query: string, limit: number) {
+  if (!providerEnv.openAlexApiKey.trim()) {
+    throw new AcademicProviderRequestError("OpenAlex is not configured: set OPENALEX_API_KEY to use this optional provider.", "inaccessible");
+  }
+  return fetchOpenAlexMetadata(query, { maxPages: 3, maxResults: limit });
+}
+
+/**
+ * Searches only the official OpenAlex metadata endpoint.  The injected fetch
+ * keeps the cursor protocol independently testable and this function never
+ * follows a candidate's landing page or full-text links.
+ */
+export async function fetchOpenAlexMetadata(
+  query: string,
+  budget: OpenAlexRequestBudget = {},
+  request: AcademicFetch = fetch
+): Promise<AcademicDiscoveryResult[]> {
+  const maxPages = clampAcademicBudget(budget.maxPages, 1, 3, 1);
+  const maxResults = clampAcademicBudget(budget.maxResults, 1, 20, 5);
+  const apiKey = budget.apiKey?.trim() || providerEnv.openAlexApiKey.trim();
+  if (!apiKey) {
+    throw new AcademicProviderRequestError("OpenAlex is not configured: set OPENALEX_API_KEY to use this optional provider.", "inaccessible");
+  }
+
+  const byKey = new Map<string, AcademicDiscoveryResult>();
+  const cursorsVisited: string[] = [];
+  let cursor = "*";
+  let pageCount = 0;
+  while (pageCount < maxPages && byKey.size < maxResults && cursor) {
+    const url = new URL("https://api.openalex.org/works");
+    url.searchParams.set("search", cleanText(query));
+    url.searchParams.set("per-page", String(Math.min(100, maxResults)));
+    url.searchParams.set("cursor", cursor);
+    url.searchParams.set("sort", "cited_by_count:desc");
+    url.searchParams.set("select", "id,doi,title,authorships,publication_year,publication_date,primary_location,abstract_inverted_index,cited_by_count,type");
+    url.searchParams.set("api_key", apiKey);
+    cursorsVisited.push(cursor);
+    const response = await request(url, {
+      headers: { "user-agent": "ResearchCommandCenter/2.0 (metadata-only discovery)" },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) {
+      const status = response.status === 401 || response.status === 403
+        ? "inaccessible"
+        : response.status === 429 ? "rate_limited" : "failed";
+      throw new AcademicProviderRequestError(`OpenAlex metadata discovery failed: HTTP ${response.status}`, status);
+    }
+    const data = await response.json() as JsonRecord;
+    pageCount += 1;
+    for (const result of normalizeOpenAlexWorks(asArray<JsonRecord>(data.results))) {
+      const existing = byKey.get(result.dedupeKey);
+      if (!existing || result.score > existing.score || (result.score === existing.score && result.title.localeCompare(existing.title) < 0)) {
+        byKey.set(result.dedupeKey, result);
+      }
+    }
+    const meta = isRecord(data.meta) ? data.meta : {};
+    const nextCursor = cleanText(asString(meta.next_cursor));
+    if (!nextCursor || nextCursor === cursor) break;
+    cursor = nextCursor;
+  }
+  const provenance: AcademicQueryProvenance = {
+    providerId: "openalex",
+    endpoint: "https://api.openalex.org/works",
+    query: cleanText(query),
+    pageCount,
+    cursorsVisited,
+    resultBudget: maxResults,
+    metadataOnly: true
+  };
+  return [...byKey.values()]
+    .sort((left, right) => right.score - left.score || left.title.localeCompare(right.title) || left.dedupeKey.localeCompare(right.dedupeKey))
+    .slice(0, maxResults)
+    .map((result) => ({ ...result, queryProvenance: provenance }));
+}
+
 async function fetchJson(url: URL): Promise<JsonRecord> {
   const response = await fetch(url, {
     headers: { "user-agent": "ResearchCommandCenter/2.0 (mailto:local@example.invalid)" },
@@ -1058,17 +1280,30 @@ function academicCard(input: {
   year?: number;
   venue?: string;
   abstract?: string;
+  appraisalMetadata?: Record<string, unknown>;
   score: number;
 }): AcademicDiscoveryResult {
   const title = cleanText(input.title);
   const authors = (input.authors ?? []).map(cleanText).filter(Boolean).slice(0, 4);
   const abstract = cleanText(input.abstract || "");
+  const appraisal = appraiseSource({
+    title,
+    abstract,
+    uri: input.uri,
+    metadata: {
+      venue: input.venue,
+      ...input.appraisalMetadata
+    }
+  });
+  const appraisalSignals = [...appraisal.signals, ...appraisal.warnings];
   const parts = [
     `Index: ${input.sourceLabel}`,
     authors.length ? `Authors: ${authors.join(", ")}` : "",
     input.year ? `Year: ${input.year}` : "",
     input.venue ? `Venue: ${input.venue}` : "",
-    abstract || "Academic metadata result. Import stores this metadata and link as a source stub until full text or a PDF is added."
+    abstract || "Academic metadata result. Import stores this metadata and link as a source stub until full text or a PDF is added.",
+    `Appraisal: ${appraisal.publicationStage}; ${appraisal.evidenceClass}; ${appraisal.usability}.`,
+    `Appraisal signals: ${appraisalSignals.join(", ") || "metadata_stub"}.`
   ].filter(Boolean);
   return {
     title,
@@ -1076,12 +1311,24 @@ function academicCard(input: {
     description: parts.join("\n"),
     content: [title, ...parts].join("\n\n"),
     kind: "text",
-    trustLabel: "primary_source",
+    trustLabel: trustLabelFromAppraisal(appraisal),
     sourceId: input.sourceId,
     sourceName: input.sourceLabel,
     dedupeKey: dedupeKey({ doi: input.doi, uri: input.uri, title }),
     score: input.score
   };
+}
+
+function trustLabelFromAppraisal(appraisal: ReturnType<typeof appraiseSource>): Source["trustLabel"] {
+  if (appraisal.retractionStatus === "retracted") return "unverified_claim";
+  if (appraisal.evidenceClass === "primary_record"
+    && (appraisal.publicationStage === "official_record" || appraisal.publicationStage === "registered_protocol")) {
+    return "primary_source";
+  }
+  if (appraisal.evidenceClass === "evidence_synthesis" || appraisal.evidenceClass === "secondary") {
+    return "web_secondary";
+  }
+  return "unverified_claim";
 }
 
 function publicResult(result: AcademicDiscoveryResult) {
@@ -1096,6 +1343,8 @@ function publicResult(result: AcademicDiscoveryResult) {
     sourceName: result.sourceName,
     dedupeKey: result.dedupeKey,
     providerScore: result.score,
+    pmid: result.pmid,
+    queryProvenance: result.queryProvenance,
     redundancyCount: result.redundancyCount ?? 1,
     supportingRepeats: result.supportingRepeats ?? []
   };
@@ -1114,8 +1363,70 @@ function hasTitle(result: AcademicDiscoveryResult) {
 }
 
 function normalizeDoiUri(doi?: string) {
-  const cleaned = cleanText(doi || "").replace(/^https?:\/\/(dx\.)?doi\.org\//i, "");
+  const cleaned = cleanText(doi || "")
+    .replace(/^doi:/i, "")
+    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "");
   return cleaned ? `https://doi.org/${cleaned}` : null;
+}
+
+let ncbiRequestQueue: Promise<void> = Promise.resolve();
+let lastNcbiRequestAt = 0;
+
+/** NCBI permits three unauthenticated requests/second; serialize at a conservative interval. */
+async function fetchNcbiJson(url: URL): Promise<JsonRecord> {
+  let release!: () => void;
+  const predecessor = ncbiRequestQueue;
+  ncbiRequestQueue = new Promise<void>((resolve) => { release = resolve; });
+  await predecessor;
+  try {
+    const waitMs = Math.max(0, 375 - (Date.now() - lastNcbiRequestAt));
+    if (waitMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
+    lastNcbiRequestAt = Date.now();
+    return await fetchJson(url);
+  } finally {
+    release();
+  }
+}
+
+function normalizeOpenAlexId(value?: string | null) {
+  const normalized = normalizeHttpUri(value || "");
+  if (!normalized) return null;
+  try {
+    const url = new URL(normalized);
+    if (url.hostname.toLowerCase() !== "openalex.org") return null;
+    const id = url.pathname.replace(/^\/+|\/+$/g, "");
+    return /^W\d+$/i.test(id) ? `https://openalex.org/${id.toUpperCase()}` : null;
+  } catch {
+    return null;
+  }
+}
+
+function reconstructOpenAlexAbstract(value: unknown) {
+  if (!isRecord(value)) return "";
+  const indexed = new Map<number, string>();
+  for (const [token, positions] of Object.entries(value)) {
+    for (const position of asArray<number>(positions)) {
+      if (Number.isInteger(position) && position >= 0 && !indexed.has(position)) indexed.set(position, token);
+    }
+  }
+  return [...indexed.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([, token]) => token)
+    .join(" ");
+}
+
+function clampAcademicBudget(value: unknown, min: number, max: number, fallback: number) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(parsed)));
+}
+
+function academicDiagnosticStatus(error: unknown): "failed" | "inaccessible" | "rate_limited" {
+  if (error instanceof AcademicProviderRequestError) return error.diagnosticStatus;
+  const message = errorMessage(error);
+  if (/\b(?:401|403)\b|access|authorization|forbidden|credential|api key/i.test(message)) return "inaccessible";
+  if (/\b429\b|rate[ -]?limit|too many requests/i.test(message)) return "rate_limited";
+  return "failed";
 }
 
 function normalizeArxivUri(value?: string | null) {

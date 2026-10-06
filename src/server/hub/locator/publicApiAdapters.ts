@@ -2,6 +2,7 @@ import { DiscoveryResult, LocateResponse, LocatorProviderClass, LocatorQueryVari
 import { sourceTrustForUri } from "../../utils";
 import { isProviderCapabilityEnabled } from "../providers";
 import { providerEnv } from "../../config";
+import { discoveryRegistry } from "../discoveryRegistry";
 
 export interface PublicApiAdapterContext {
   projectId: string;
@@ -27,6 +28,9 @@ export async function runPublicApiAdapterClass(
   variants: LocatorQueryVariant[],
   context: PublicApiAdapterContext
 ): Promise<PublicApiAdapterClassRun | null> {
+  if (providerClass === "academic_metadata") {
+    return runAcademicMetadataAdapter(providerClass, variants, context);
+  }
   if (providerClass === "web_search") {
     return runWebSearchAdapter(providerClass, variants, context);
   }
@@ -43,6 +47,36 @@ export async function runPublicApiAdapterClass(
     return runPublicHostMetadataAdapter(providerClass, variants, context);
   }
   return null;
+}
+
+async function runAcademicMetadataAdapter(
+  providerClass: LocatorProviderClass,
+  variants: LocatorQueryVariant[],
+  context: PublicApiAdapterContext
+): Promise<PublicApiAdapterClassRun> {
+  const variant = variants[0];
+  if (!variant) {
+    return { providerClass, attempted: false, reason: "missing_query_variant", diagnostics: [], variantResults: [] };
+  }
+  const report = await discoveryRegistry.discover("academic", variant.query, context.maxResults, {
+    perProviderLimit: Math.min(10, Math.max(1, context.maxResults))
+  });
+  const diagnostics = report.diagnostics.providers.map((provider) => providerDiagnostic(
+    provider.sourceId,
+    provider.sourceName,
+    provider.status,
+    provider.resultCount,
+    provider.error
+  ));
+  return {
+    providerClass,
+    attempted: true,
+    diagnostics,
+    variantResults: report.results
+      .filter((result) => result.sourceId !== "local_seed")
+      .slice(0, context.maxResults)
+      .map((result) => ({ variant, result }))
+  };
 }
 
 function runPublicHostMetadataAdapter(
@@ -540,14 +574,14 @@ function normalizeDomain(domain: string): string | null {
 function providerDiagnostic(
   sourceId: string,
   sourceName: string,
-  status: "succeeded" | "failed" | "empty",
+  status: "succeeded" | "failed" | "empty" | "inaccessible" | "rate_limited",
   resultCount: number,
   error?: string
 ): LocateResponse["diagnostics"]["external"] {
   return {
     providerCount: 1,
     successCount: status === "succeeded" ? 1 : 0,
-    failureCount: status === "failed" ? 1 : 0,
+    failureCount: status === "failed" || status === "inaccessible" || status === "rate_limited" ? 1 : 0,
     providers: [{
       providerId: sourceId,
       ok: status === "succeeded" || status === "empty",

@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { api } from "../api";
-import { ConciergeTurn } from "../../shared/types";
+import { ConciergeTurn, DepthMode } from "../../shared/types";
 
 export interface ConciergeTranscriptEntry {
   turn: ConciergeTurn;
@@ -18,7 +18,14 @@ export function useConcierge({ projectId, resolveEgress, onError }: UseConcierge
   const [busy, setBusy] = useState(false);
 
   const submit = useCallback(
-    async (input: string, options?: { intentOverride?: "explain" | "research" | "compare" | "navigate"; frameworkId?: string }) => {
+    async (input: string, options?: {
+      intentOverride?: "explain" | "research" | "compare" | "navigate";
+      frameworkId?: string;
+      depthMode?: DepthMode;
+      researchLineId?: string;
+      epistemicObjectId?: string;
+      pinRelated?: boolean;
+    }) => {
       const trimmed = input.trim();
       if (!trimmed || !projectId) return null;
       setBusy(true);
@@ -29,6 +36,10 @@ export function useConcierge({ projectId, resolveEgress, onError }: UseConcierge
           input: trimmed,
           intentOverride: options?.intentOverride,
           frameworkId: options?.frameworkId,
+          depthMode: options?.depthMode,
+          researchLineId: options?.researchLineId,
+          epistemicObjectId: options?.epistemicObjectId,
+          pinRelated: options?.pinRelated,
           egress
         });
         setTranscript((current) => [...current, { turn }]);

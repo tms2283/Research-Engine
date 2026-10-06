@@ -10,6 +10,7 @@ export * from "./plugins";
 export * from "./agents";
 export * from "./graph";
 export * from "./interaction";
+export * from "./popCapture";
 export * from "./evidence";
 export * from "./providers";
 export * from "./activity";

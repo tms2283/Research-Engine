@@ -4,8 +4,8 @@ import { embedPassagesForProject } from "./embeddings";
 import { extractImageText } from "./formatExtractors";
 import { recordActivity } from "./activity";
 
-export type JobKind = "embed_project" | "image_ocr";
-export type JobStatus = "queued" | "running" | "completed" | "failed";
+export type JobKind = "embed_project" | "image_ocr" | "acquisition_capture";
+export type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 
 export interface BackgroundJob {
   id: string;
@@ -28,6 +28,31 @@ export function enqueueJob(projectId: string, kind: JobKind, metadata: Record<st
     insert into export_jobs (id, project_id, format, status, output_path, metadata_json, created_at, updated_at)
     values (?, ?, ?, 'queued', null, ?, ?, ?)
   `).run(jobId, projectId, kind, json(metadata), timestamp, timestamp);
+  return getJob(jobId)!;
+}
+
+/** Queue an OmniDL acquisition via the background processor (agent-friendly async). */
+export function enqueueAcquisitionCapture(
+  projectId: string,
+  request: { url: string; titleHint?: string; reason?: string; ingestOnSuccess?: boolean; clientOpId?: string }
+): BackgroundJob {
+  return enqueueJob(projectId, "acquisition_capture", {
+    url: request.url,
+    titleHint: request.titleHint,
+    reason: request.reason || "user_requested",
+    ingestOnSuccess: request.ingestOnSuccess !== false,
+    clientOpId: request.clientOpId,
+    result: null
+  });
+}
+
+export function cancelJob(jobId: string): BackgroundJob {
+  const job = getJob(jobId);
+  if (!job) throw new Error("Job not found");
+  if (job.status !== "queued") {
+    throw new Error(`Only queued jobs can be cancelled (current status: ${job.status})`);
+  }
+  getDb().prepare("update export_jobs set status = 'cancelled', updated_at = ? where id = ?").run(nowIso(), jobId);
   return getJob(jobId)!;
 }
 
@@ -55,16 +80,22 @@ export async function processNextJobs(maxJobs = 2): Promise<number> {
 
     for (const row of queued) {
       const job = rowJob(row);
+      // Re-check: may have been cancelled between select and claim.
+      const latest = getJob(job.id);
+      if (!latest || latest.status === "cancelled") continue;
       const timestamp = nowIso();
-      db.prepare("update export_jobs set status = 'running', updated_at = ? where id = ?").run(timestamp, job.id);
+      db.prepare("update export_jobs set status = 'running', updated_at = ? where id = ? and status = 'queued'").run(timestamp, job.id);
+      const claimed = getJob(job.id);
+      if (!claimed || claimed.status !== "running") continue;
       try {
-        await runJob(job);
-        db.prepare("update export_jobs set status = 'completed', updated_at = ? where id = ?").run(nowIso(), job.id);
+        const resultMeta = await runJob(claimed);
+        db.prepare("update export_jobs set status = 'completed', metadata_json = ?, updated_at = ? where id = ?")
+          .run(json({ ...claimed.metadata, ...(resultMeta || {}) }), nowIso(), claimed.id);
         completed += 1;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         db.prepare("update export_jobs set status = 'failed', metadata_json = ?, updated_at = ? where id = ?")
-          .run(json({ ...job.metadata, error: message }), nowIso(), job.id);
+          .run(json({ ...claimed.metadata, error: message }), nowIso(), claimed.id);
       }
     }
   } finally {
@@ -73,12 +104,32 @@ export async function processNextJobs(maxJobs = 2): Promise<number> {
   return completed;
 }
 
-async function runJob(job: BackgroundJob) {
+async function runJob(job: BackgroundJob): Promise<Record<string, unknown> | void> {
   if (job.kind === "embed_project") {
     const limit = typeof job.metadata.limit === "number" ? job.metadata.limit : 200;
     const embedded = await embedPassagesForProject(job.projectId, limit);
     recordActivity(job.projectId, "embed_complete", `Embedded ${embedded} passages in background`, "job", job.id);
-    return;
+    return { embedded };
+  }
+
+  if (job.kind === "acquisition_capture") {
+    const { acquireViaBroker } = await import("./acquisitionBroker");
+    const result = await acquireViaBroker({
+      projectId: job.projectId,
+      url: String(job.metadata.url || ""),
+      titleHint: typeof job.metadata.titleHint === "string" ? job.metadata.titleHint : undefined,
+      reason: (job.metadata.reason as "hard_target" | "user_requested" | "locator_recommended" | "refresh") || "user_requested",
+      ingestOnSuccess: job.metadata.ingestOnSuccess !== false
+    });
+    recordActivity(
+      job.projectId,
+      "acquisition_job_complete",
+      `Acquisition job ${result.status}: ${result.url}`,
+      "job",
+      job.id,
+      { status: result.status, sourceId: result.sourceId, documentId: result.documentId }
+    );
+    return { result };
   }
 
   if (job.kind === "image_ocr") {

@@ -27,5 +27,8 @@ export async function discoverSources(input: unknown) {
     };
   }
   const mode = parsed.sourceMode === "academic" ? "academic" : parsed.sourceMode === "web" ? "web" : "all";
-  return discoveryRegistry.discover(mode, parsed.query, parsed.maxResults);
+  return discoveryRegistry.discover(mode, parsed.query, parsed.maxResults, {
+    sourceIds: parsed.sourceIds,
+    perProviderLimit: parsed.perProviderLimit
+  });
 }

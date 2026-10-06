@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, type TestDbHandle } from "./db/test-harness";
 import { providerEnv } from "./config";
 import { ingestSource } from "./hub/ingestion";
-import { locateSources } from "./hub/locator";
+import { locateSources, mergeLocatorResults } from "./hub/locator";
 import { listLocatorRuns } from "./hub";
 import { listActivityLog } from "./hub";
 import { LocatorProviderClass } from "../shared/types";
+import { discoveryRegistry } from "./hub/discoveryRegistry";
 
 describe("locator service", () => {
   let handle: TestDbHandle;
@@ -25,6 +26,69 @@ describe("locator service", () => {
 
   const tavilySearchFixture = (title: string, url: string) => ({
     results: [{ title, url, content: `Content from ${title} at ${url}` }]
+  });
+
+  it("interleaves provider classes so one full result list cannot crowd out another", () => {
+    const result = (title: string, providerClass: LocatorProviderClass) => ({
+      title,
+      uri: `https://example.test/${title}`,
+      description: title,
+      kind: "web" as const,
+      trustLabel: "web_secondary" as const,
+      sourceId: providerClass,
+      score: 0.8,
+      locatorHints: { strategyId: `test.${providerClass}`, providerClass, query: "test" }
+    });
+    const merged = mergeLocatorResults([
+      ...Array.from({ length: 5 }, (_, index) => result(`web-${index}`, "web_search")),
+      ...Array.from({ length: 5 }, (_, index) => result(`academic-${index}`, "academic_metadata"))
+    ], 4);
+
+    expect(merged.results.map((item) => item.locatorHints?.providerClass)).toEqual([
+      "web_search", "academic_metadata", "web_search", "academic_metadata"
+    ]);
+  });
+
+  it("executes academic mode end to end with retained identity, trust, and coverage", async () => {
+    vi.spyOn(discoveryRegistry, "discover").mockResolvedValue({
+      results: [{
+        title: "Registered biomedical study",
+        uri: "https://pubmed.ncbi.nlm.nih.gov/456/",
+        description: "PubMed citation metadata",
+        content: "PubMed citation metadata",
+        kind: "text",
+        trustLabel: "unverified_claim",
+        sourceId: "pubmed",
+        sourceName: "PubMed",
+        pmid: "456",
+        providerScore: 84,
+        dedupeKey: "url:https://pubmed.ncbi.nlm.nih.gov/456",
+        score: 0.91
+      }],
+      diagnostics: {
+        providers: [{ sourceId: "pubmed", sourceName: "PubMed", status: "succeeded", resultCount: 1 }],
+        coverageGaps: [], redundantRecordCount: 0, uniqueProviderCount: 1, selectedProviderCount: 1
+      }
+    });
+
+    const response = await locateSources({
+      projectId: handle.projectId,
+      query: "registered biomedical study",
+      mode: "academic",
+      sourceMode: "academic",
+      includeExternal: true,
+      includeLocal: false,
+      egress: { approved: true, redaction: "mask_sensitive" }
+    });
+
+    expect(response.results[0]).toMatchObject({
+      provider: "pubmed",
+      locatorHints: { providerClass: "academic_metadata", trustLabel: "unverified_claim", sourceName: "PubMed" },
+      metadata: { pmid: "456", providerScore: 84 }
+    });
+    expect(response.diagnostics.providerClassCoverage).toEqual([
+      expect.objectContaining({ providerClass: "academic_metadata", status: "succeeded", resultCount: 1 })
+    ]);
   });
 
   it("merges external discovery locations with local indexed passages", async () => {

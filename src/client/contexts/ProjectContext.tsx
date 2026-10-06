@@ -3,6 +3,7 @@ import { api } from "../api";
 import { Project, ProjectSnapshot, ProjectBundle } from "../../shared/types";
 import { useApp } from "./AppContext";
 import { maybeAutoLinkDemoConstellation } from "../utils/demoConstellation";
+import { resolveInitialProjectId } from "../utils/projectLabels";
 
 interface ProjectContextValue {
   projects: Project[];
@@ -143,8 +144,13 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const saved = localStorage.getItem("rcc_active_project_id");
-    void refreshProjectList().then(() => {
-      if (saved) void loadProjectById(saved);
+    const queryProjectId = new URLSearchParams(window.location.search).get("project");
+    void refreshProjectList().then((list) => {
+      const initial = resolveInitialProjectId(list, {
+        queryProjectId,
+        savedProjectId: saved
+      });
+      if (initial) void loadProjectById(initial);
     });
   }, []);
 

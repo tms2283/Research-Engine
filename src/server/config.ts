@@ -70,6 +70,9 @@ export const providerEnv = {
   chainalysisApiKey: process.env.CHAINALYSIS_API_KEY || "",
   arkhamApiKey: process.env.ARKHAM_API_KEY || "",
   unpaywallEmail: process.env.UNPAYWALL_EMAIL || "",
+  // OpenAlex requires an API key for search. Keep this opt-in so an
+  // unconfigured installation never sends a query to the service.
+  openAlexApiKey: process.env.OPENALEX_API_KEY || "",
   elevenLabsApiKey: process.env.ELEVENLABS_API_KEY || "",
   elevenLabsVoiceA: process.env.ELEVENLABS_VOICE_A || "JBFqnCBsd6RMkjVDRZzb",
   elevenLabsVoiceB: process.env.ELEVENLABS_VOICE_B || "Aw4FAjKCGjjNkVhN1Xmq",

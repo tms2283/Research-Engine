@@ -7,23 +7,14 @@ import {
   GroundingReport
 } from "../../shared/types";
 import { id } from "./common";
-import { nowIso } from "../db/index";
+import { nowIso, getDb, json } from "../db/index";
 import { chatSources } from "./retrieval";
 import { generateAutoResearchOutline } from "./autoResearch";
 import { runInsightSynthesis } from "./insightEngine";
 import { cognitionRegistry } from "./cognition";
 import { probeAcquisitionBroker } from "./acquisitionBroker";
-
-/**
- * Concierge orchestrator (Tier A2). Intent translation only: classifies a
- * natural-language request and sequences EXISTING grounded capabilities
- * (grounded ask, auto-research outline, insight synthesis, surface routing).
- *
- * Boundary rule (non-negotiable, from the design spec): no free-text
- * generation path exists here that is not either citation-validated by the
- * underlying capability, or a deterministic plan/navigation statement that
- * makes no factual assertion.
- */
+import { attachConciergeTurnToLine } from "./researchLines";
+import { getEpistemicObject } from "./epistemicObjects";
 
 const NAVIGATE_VERB = /^(show me|show|open|go to|take me to|navigate to|bring up)\b/i;
 const RESEARCH_VERB = /^(research|find everything|find all|go deep|deep dive|investigate|dig into|gather everything|collect everything)\b/i;
@@ -110,6 +101,65 @@ const THIN_COVERAGE_THRESHOLD = 3;
 
 export async function orchestrateConcierge(input: unknown): Promise<ConciergeTurn> {
   const parsed = conciergeRequestSchema.parse(input);
+  let researchLineId = parsed.researchLineId;
+  let epistemicObjectId = parsed.epistemicObjectId;
+
+  if (epistemicObjectId) {
+    const eo = getEpistemicObject(epistemicObjectId);
+    if (eo.projectId !== parsed.projectId) {
+      throw new Error("Epistemic object (Claim) does not belong to this project");
+    }
+    if (!researchLineId && eo.researchLineId) {
+      researchLineId = eo.researchLineId;
+    }
+  }
+
+  const turn = await runConciergeOrchestration(parsed);
+
+  let lineDelta = turn.lineDelta;
+  if (researchLineId) {
+    try {
+      lineDelta = attachConciergeTurnToLine(researchLineId, turn, {
+        pinRelated: parsed.pinRelated !== false
+      });
+    } catch {
+      // Line attach must not fail the grounded turn.
+    }
+  }
+
+  if (epistemicObjectId) {
+    try {
+      getDb().prepare(`
+        insert into epistemic_object_events (id, epistemic_object_id, kind, message, payload_json, created_at)
+        values (?, ?, ?, ?, ?, ?)
+      `).run(
+        id("eoev"),
+        epistemicObjectId,
+        "concierge_turn",
+        `Concierge ${turn.intent}: ${parsed.input.slice(0, 120)}`,
+        json({
+          turnId: turn.id,
+          intent: turn.intent,
+          researchLineId: researchLineId ?? null
+        }),
+        nowIso()
+      );
+    } catch {
+      // Timeline attach is best-effort.
+    }
+  }
+
+  return {
+    ...turn,
+    researchLineId,
+    epistemicObjectId,
+    lineDelta
+  };
+}
+
+async function runConciergeOrchestration(
+  parsed: ReturnType<typeof conciergeRequestSchema.parse>
+): Promise<ConciergeTurn> {
   const text = parsed.input.trim();
   const classification = parsed.intentOverride
     ? ({ intent: parsed.intentOverride, ...(parsed.intentOverride === "research" ? { topic: classifyConciergeIntent(text).topic ?? text } : {}) } as ConciergeClassification)
@@ -199,6 +249,7 @@ export async function orchestrateConcierge(input: unknown): Promise<ConciergeTur
         prompt: text,
         mode: "standard",
         frameworkIds: [parsed.frameworkId || "dialectical"],
+        depthMode: parsed.depthMode,
         egress: parsed.egress
       });
       steps.push({ kind: "retrieve", label: `Retrieved ${report.passages.length} passages`, status: "ok" });
@@ -251,6 +302,7 @@ export async function orchestrateConcierge(input: unknown): Promise<ConciergeTur
     const result = await chatSources({
       projectId: parsed.projectId,
       question: text,
+      depthMode: parsed.depthMode,
       egress: parsed.egress
     });
     const related = result.related ?? [];

@@ -234,15 +234,18 @@ export function createDiscoveryProviders(): DiscoveryProvider[] {
       id: "semanticscholar",
       name: "Semantic Scholar",
       discover: async (query, limit, options) => {
-        const academic = await discoverAcademicIndexReport(query, limit, { sourceIds: ["semanticscholar", ...(options?.sourceIds ?? [])] });
+        const academic = await discoverAcademicIndexReport(query, limit, {
+          sourceIds: ["semanticscholar"],
+          perProviderLimit: options?.perProviderLimit
+        });
         return {
           results: academic.results
             .filter((result) => result.sourceId === "semanticscholar")
-            .map((r) => ({
+            .map((r, index) => ({
               ...r,
               content: r.content || r.description,
               trustLabel: r.trustLabel as TrustLabel,
-              score: r.providerScore
+              score: normalizedAcademicCandidateScore(r.providerScore, index)
             })),
           diagnostics: academic.diagnostics.providers
         };
@@ -252,15 +255,18 @@ export function createDiscoveryProviders(): DiscoveryProvider[] {
       id: "pubmed",
       name: "PubMed",
       discover: async (query, limit, options) => {
-        const academic = await discoverAcademicIndexReport(query, limit, { sourceIds: ["pubmed", ...(options?.sourceIds ?? [])] });
+        const academic = await discoverAcademicIndexReport(query, limit, {
+          sourceIds: ["pubmed"],
+          perProviderLimit: options?.perProviderLimit
+        });
         return {
           results: academic.results
             .filter((result) => result.sourceId === "pubmed")
-            .map((r) => ({
+            .map((r, index) => ({
               ...r,
               content: r.content || r.description,
               trustLabel: r.trustLabel as TrustLabel,
-              score: r.providerScore
+              score: normalizedAcademicCandidateScore(r.providerScore, index)
             })),
           diagnostics: academic.diagnostics.providers
         };
@@ -468,19 +474,29 @@ export function createDiscoveryProviders(): DiscoveryProvider[] {
       id: "academic",
       name: "Academic Index",
       discover: async (query, limit, options) => {
-        const academic = await discoverAcademicIndexReport(query, limit, { sourceIds: options?.sourceIds });
+        const academic = await discoverAcademicIndexReport(query, limit, {
+          sourceIds: options?.sourceIds,
+          perProviderLimit: options?.perProviderLimit
+        });
         return {
-          results: academic.results.map((r) => ({
+          results: academic.results.map((r, index) => ({
             ...r,
             content: r.content || r.description,
             trustLabel: r.trustLabel as TrustLabel,
-            score: r.providerScore
+            score: normalizedAcademicCandidateScore(r.providerScore, index)
           })),
           diagnostics: academic.diagnostics.providers
         };
       }
     }
   ];
+}
+
+/** Normalizes academic metadata scores into the registry's shared 0..1 range. */
+export function normalizedAcademicCandidateScore(providerScore: number, rankIndex: number): number {
+  const boundedProviderScore = Math.max(0, Math.min(100, Number.isFinite(providerScore) ? providerScore : 0));
+  const boundedRank = Math.max(0, Math.min(20, Number.isInteger(rankIndex) ? rankIndex : 20));
+  return Number(Math.max(0.7, 0.9 - boundedRank * 0.01 + boundedProviderScore / 10_000).toFixed(4));
 }
 
 function extractDomainsFromQuery(query: string): string[] {

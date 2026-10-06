@@ -6,15 +6,17 @@ import {
   SearchResult,
   ChatStyle,
   ResponseLength,
-  Passage
+  Passage,
+  TrustLabel
 } from "../../shared/types";
 import { id, Row, rowPassage } from "./common";
 import { chatSourcesSchema, explainSelectionSchema, hybridSearchSchema } from "../../shared/contracts";
+import { depthInstructionForMode } from "./pedagogy";
 import { callGemini } from "./providers";
 import { embeddingRegistry } from "./embeddingRegistry";
 import { vectorSearchPassages } from "./embeddings";
 import { enqueueJob } from "./jobs";
-import { validateGrounding } from "../grounding";
+import { validateGrounding, verifyGroundingEntailment } from "../grounding";
 import { getProject } from "./projects";
 import {
   approximateBytesForPrompt,
@@ -70,6 +72,89 @@ function mergeSearchResults(lexical: SearchResult[], vector: SearchResult[], con
   return Array.from(combined.values())
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
+}
+
+interface StoredSourceQuality {
+  trustLabel: TrustLabel;
+  publicationStage: string;
+  evidenceClass: string;
+  studyDesign: string;
+  retractionStatus: string;
+  riskOfBias: string;
+  usability: string;
+  retrievalWeight: number;
+  warnings: string[];
+}
+
+function retrievalWeight(
+  trustLabel: TrustLabel,
+  appraisal: Record<string, unknown>
+): number {
+  const trustWeights: Record<TrustLabel, number> = {
+    primary_source: 1,
+    user_note: 0.95,
+    web_secondary: 0.85,
+    derived_summary: 0.7,
+    model_inference: 0.55,
+    unverified_claim: 0.6
+  };
+  const usability = String(appraisal.usability || "review_required");
+  const usabilityWeight = usability === "usable_with_caveats" ? 1 : usability === "exclude_by_default" ? 0.15 : 0.75;
+  const retraction = String(appraisal.retractionStatus || "not_checked");
+  const retractionWeight = retraction === "retracted" ? 0.1 : retraction === "expression_of_concern" ? 0.4 : 1;
+  const risk = String(appraisal.riskOfBias || "not_assessed");
+  const riskWeight = risk === "high" ? 0.6 : risk === "some_concerns" ? 0.85 : 1;
+  const publicationWeight = String(appraisal.publicationStage || "unknown") === "preprint" ? 0.85 : 1;
+  return trustWeights[trustLabel] * usabilityWeight * retractionWeight * riskWeight * publicationWeight;
+}
+
+function applySourceQualityPolicy(
+  projectId: string,
+  results: SearchResult[],
+  options: { includeExcludedSources: boolean; trustFilter?: string[]; qualityWeight: number }
+): SearchResult[] {
+  if (results.length === 0) return results;
+  const sourceIds = [...new Set(results.map((result) => result.sourceId))];
+  const placeholders = sourceIds.map(() => "?").join(", ");
+  const rows = getDb().prepare(
+    `select id, trust_label, metadata_json from sources where project_id = ? and id in (${placeholders})`
+  ).all(projectId, ...sourceIds) as Array<{ id: string; trust_label: TrustLabel; metadata_json: string }>;
+  const qualityBySource = new Map<string, StoredSourceQuality>();
+  for (const row of rows) {
+    const metadata = parseJson<Record<string, unknown>>(row.metadata_json, {});
+    const appraisal = metadata.sourceAppraisal && typeof metadata.sourceAppraisal === "object"
+      ? metadata.sourceAppraisal as Record<string, unknown>
+      : {};
+    qualityBySource.set(row.id, {
+      trustLabel: row.trust_label,
+      publicationStage: String(appraisal.publicationStage || "unknown"),
+      evidenceClass: String(appraisal.evidenceClass || "unknown"),
+      studyDesign: String(appraisal.studyDesign || "unknown"),
+      retractionStatus: String(appraisal.retractionStatus || "not_checked"),
+      riskOfBias: String(appraisal.riskOfBias || "not_assessed"),
+      usability: String(appraisal.usability || "review_required"),
+      retrievalWeight: retrievalWeight(row.trust_label, appraisal),
+      warnings: Array.isArray(appraisal.warnings) ? appraisal.warnings.filter((warning): warning is string => typeof warning === "string") : []
+    });
+  }
+  const trustFilter = new Set((options.trustFilter ?? []).map((label) => label.trim()).filter(Boolean));
+  const blend = Math.max(0.25, Math.min(1, options.qualityWeight));
+  return results
+    .filter((result) => {
+      const quality = qualityBySource.get(result.sourceId);
+      if (!quality) return false;
+      if (trustFilter.size > 0 && !trustFilter.has(quality.trustLabel)) return false;
+      return options.includeExcludedSources || quality.usability !== "exclude_by_default";
+    })
+    .map((result) => {
+      const sourceQuality = qualityBySource.get(result.sourceId)!;
+      return {
+        ...result,
+        score: result.score * ((1 - blend) + blend * sourceQuality.retrievalWeight),
+        sourceQuality
+      };
+    })
+    .sort((left, right) => right.score - left.score || left.passageId.localeCompare(right.passageId));
 }
 
 async function lexicalSearch(
@@ -198,7 +283,11 @@ export async function hybridSearch(input: unknown): Promise<SearchResult[]> {
   if (config.minScore > 0) {
     results = results.filter((result) => result.score >= config.minScore);
   }
-  results = results.slice(0, effectiveLimit);
+  results = applySourceQualityPolicy(parsed.projectId, results, {
+    includeExcludedSources: parsed.includeExcludedSources,
+    trustFilter: parsed.trustFilter,
+    qualityWeight: config.qualityWeight
+  }).slice(0, effectiveLimit);
 
   const auditId = id("raudit");
   const timestamp = nowIso();
@@ -248,11 +337,16 @@ export async function chatSources(input: unknown) {
       score: 1,
       reason: "hybrid" as const
     }));
+    searchResults = applySourceQualityPolicy(parsed.projectId, searchResults, {
+      includeExcludedSources: parsed.includeExcludedSources,
+      qualityWeight: config.qualityWeight
+    });
   } else {
     searchResults = await hybridSearch({
       projectId: parsed.projectId,
       query: question,
-      limit: config.maxPassages
+      limit: config.maxPassages,
+      includeExcludedSources: parsed.includeExcludedSources
     });
   }
 
@@ -273,10 +367,16 @@ export async function chatSources(input: unknown) {
     };
   }
 
-  const sourceRefs = searchResults.map((result, index) => `[S${index + 1}] ${result.title}\n${result.content.slice(0, 900)}`).join("\n\n");
-  const depth = (parsed as { depthMode?: string }).depthMode || "balanced";
+  const sourceRefs = searchResults.map((result, index) => {
+    const quality = result.sourceQuality;
+    const qualityLine = quality
+      ? `Source appraisal: ${quality.usability}; stage ${quality.publicationStage}; retraction ${quality.retractionStatus}; risk of bias ${quality.riskOfBias}.`
+      : "Source appraisal: unavailable; treat as unverified.";
+    return `[S${index + 1}] ${result.title}\n${qualityLine}\n${result.content.slice(0, 900)}`;
+  }).join("\n\n");
+  const depthInstruction = depthInstructionForMode(parsed.depthMode);
   const prompt = `You are a careful research assistant. Answer using ONLY the numbered passages below.
-Cite evidence inline as [S1], [S2], etc. Be ${style} and ${length}. Depth: ${depth}.
+Cite evidence inline as [S1], [S2], etc. Be ${style} and ${length}. Adapt explanation depth: ${depthInstruction}.
 If the passages do not contain enough evidence, say so explicitly.
 Question: ${question}
 
@@ -305,7 +405,27 @@ Return markdown with inline citations.`;
     : null;
   const answer = generatedAnswer || buildFallbackAnswer(question, searchResults);
 
-  const groundingReport = validateGrounding(answer, searchResults);
+  const groundingHeuristic = validateGrounding(answer, searchResults);
+  const semanticGrounding = providerAllowed
+    ? await verifyGroundingEntailment(answer, searchResults, {
+        llmVerify: async (verificationPrompt) => callGemini(
+          prepareTextForEgress(verificationPrompt, control),
+          { temperature: 0, maxOutputTokens: 12 },
+          { allowed: true }
+        ),
+        maximumClaims: 12
+      })
+    : null;
+  const groundingReport = semanticGrounding
+    ? {
+        ...semanticGrounding,
+        warnings: [...(semanticGrounding.warnings ?? []), "semantic_verification_same_provider_not_independent"]
+      }
+    : {
+        ...groundingHeuristic,
+        isGrounded: false,
+        warnings: [...(groundingHeuristic.warnings ?? []), "semantic_verification_not_run"]
+      };
   const missingCitations = config.requireCitations !== false && groundingReport.totalCitations === 0;
   const grounding: GroundingReport = {
     ...groundingReport,
@@ -314,6 +434,7 @@ Return markdown with inline citations.`;
       ...(groundingReport.score < 0.5 ? ["low_grounding"] : []),
       ...(!providerAllowed ? ["provider_egress_blocked"] : []),
       ...(missingCitations ? ["citations_required"] : []),
+      ...(groundingReport.warnings ?? []),
       ...(!groundingReport.isGrounded && groundingReport.unsupportedClaims.length
         ? ["unsupported_claims"]
         : [])
@@ -372,17 +493,8 @@ function buildFallbackAnswer(question: string, passages: SearchResult[]) {
 
 export async function explainSelection(input: unknown) {
   const parsed = explainSelectionSchema.parse(input);
-  const level = (parsed as { level?: string }).level || parsed.depthMode || "general";
-  const depthMap: Record<string, string> = {
-    child: "simple language, basic analogies, fun and short",
-    student: "clear explanations, some analogies, accessible to students",
-    practitioner: "applied, practical implications",
-    expert: "rigorous, nuanced, citations, counter-arguments, expert level",
-    socratic: "question-driven exploration",
-    analogy: "explain through concrete analogies",
-    executive: "concise decision-focused summary"
-  };
-  const depthInstruction = depthMap[level] || "balanced depth appropriate for a serious researcher";
+  const level = (parsed as { level?: string }).level || parsed.depthMode || "student";
+  const depthInstruction = depthInstructionForMode(level);
 
   const text = (parsed as { selectedText?: string }).selectedText || parsed.text || "";
   const context = (parsed as { context?: string }).context || "";

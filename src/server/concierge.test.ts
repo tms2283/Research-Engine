@@ -3,6 +3,8 @@ import { classifyConciergeIntent, orchestrateConcierge } from "./hub/concierge";
 import { setupTestDb, type TestDbHandle } from "./db/test-harness";
 import { embeddingRegistry } from "./hub/embeddingRegistry";
 import { nowIso } from "./db/index";
+import { createResearchLine, getResearchLine } from "./hub/researchLines";
+import { createEpistemicObject, getEpistemicObjectTimeline } from "./hub/epistemicObjects";
 
 describe("classifyConciergeIntent", () => {
   it("classifies navigation requests with a surface noun", () => {
@@ -120,6 +122,50 @@ describe("orchestrateConcierge", () => {
     expect(turn.descend.some((chip) => chip.surface === "auto-research")).toBe(true);
     expect(turn.steps.some((step) => step.kind === "retrieve" && step.status === "ok")).toBe(true);
     expect(turn.steps.some((step) => step.kind === "synthesize" && step.status === "ok")).toBe(true);
+  });
+
+  it("attaches explain turns to a Research Line with pins and glass-box events", async () => {
+    seedPassages([
+      "Tardigrades survive desiccation via cryptobiosis.",
+      "In cryptobiosis, tardigrade metabolism nearly stops until water returns.",
+      "Tardigrades also tolerate extreme radiation better than most animals."
+    ]);
+    const line = createResearchLine({ projectId: handle.projectId, title: "Concierge attach", goal: "coherence" });
+    const turn = await orchestrateConcierge({
+      projectId: handle.projectId,
+      input: "Tell me about tardigrades",
+      researchLineId: line.line.id,
+      pinRelated: true
+    });
+    expect(turn.researchLineId).toBe(line.line.id);
+    expect(turn.lineDelta?.eventsLogged).toBeGreaterThan(0);
+    expect(turn.lineDelta?.pinsAdded).toBeGreaterThan(0);
+    const log = getResearchLine(line.line.id, "log") as { events: Array<{ kind: string }> };
+    expect(log.events.some((event) => event.kind === "concierge_turn")).toBe(true);
+  });
+
+  it("resolves Research Line from working Claim and logs EO timeline", async () => {
+    seedPassages([
+      "Tardigrades survive desiccation via cryptobiosis.",
+      "In cryptobiosis, tardigrade metabolism nearly stops until water returns."
+    ]);
+    const line = createResearchLine({ projectId: handle.projectId, title: "Claim line", goal: "eo" });
+    const eo = createEpistemicObject({
+      projectId: handle.projectId,
+      title: "Working Claim",
+      thesisText: "Tardigrades use cryptobiosis under drought",
+      status: "speculative",
+      researchLineId: line.line.id
+    });
+    const turn = await orchestrateConcierge({
+      projectId: handle.projectId,
+      input: "Tell me about tardigrades",
+      epistemicObjectId: eo.id
+    });
+    expect(turn.epistemicObjectId).toBe(eo.id);
+    expect(turn.researchLineId).toBe(line.line.id);
+    const timeline = getEpistemicObjectTimeline(eo.id);
+    expect(timeline.events.some((event) => event.kind === "concierge_turn")).toBe(true);
   });
 
   it("offers escalation when explain coverage is thin", async () => {

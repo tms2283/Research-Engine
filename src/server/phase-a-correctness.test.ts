@@ -26,7 +26,7 @@ describe("Phase A Correctness & Data Integrity", () => {
     handle.cleanup();
   });
 
-  it("should preserve trustLabel during ingestion", async () => {
+  it("should not preserve an unsupported primary-source self-assertion during ingestion", async () => {
     const result = await ingestSource({
       projectId: handle.projectId,
       kind: "text",
@@ -35,7 +35,11 @@ describe("Phase A Correctness & Data Integrity", () => {
       trustLabel: "primary_source"
     });
 
-    expect(result.source.trustLabel).toBe("primary_source");
+    expect(result.source.trustLabel).toBe("unverified_claim");
+    expect(result.source.metadata.sourceAppraisal).toMatchObject({
+      evidenceClass: "unknown",
+      usability: "review_required"
+    });
   });
 
   it("should preserve project name during bundle round-trip", async () => {

@@ -40,9 +40,13 @@ export function LearningSurface({
   const [deckMode, setDeckMode] = useState(false);
   const [deckCards, setDeckCards] = useState<Array<{ id: string; front: string; back: string }>>([]);
   const [savingDeck, setSavingDeck] = useState(false);
+  const [understanding, setUnderstanding] = useState<Awaited<ReturnType<typeof api.getUnderstandingMeter>> | null>(null);
 
   useEffect(() => {
     if (!projectId) return;
+    void api.getUnderstandingMeter(projectId)
+      .then(setUnderstanding)
+      .catch(() => setUnderstanding(null));
     void api.getFlashcardSchedule(projectId)
       .then((result) => {
         setSchedule(result);
@@ -52,7 +56,7 @@ export function LearningSurface({
         setSchedule(null);
         setDueCount(0);
       });
-  }, [projectId, snapshot?.artifacts]);
+  }, [projectId, snapshot?.sources, snapshot?.artifacts]);
 
   const recentLearning = useMemo(() => {
     return (snapshot?.artifacts ?? [])
@@ -259,6 +263,27 @@ export function LearningSurface({
           {schedule.nextDueAt && schedule.dueNow === 0 && (
             <span className="muted">Next review {new Date(schedule.nextDueAt).toLocaleString()}</span>
           )}
+        </section>
+      )}
+
+      {understanding && understanding.topics.length > 0 && (
+        <section className="understanding-meter-panel" aria-label="Understanding meter">
+          <div className="section-title"><GraduationCap size={16} /><span>Understanding meter</span></div>
+          <p className="chat-hint">
+            Library coverage vs your recall — {understanding.summary.totalSources} sources, {understanding.summary.totalPassages} passages, {understanding.summary.totalFlashcards} flashcards.
+          </p>
+          <div className="understanding-meter-grid">
+            {understanding.topics.slice(0, 6).map((topic) => (
+              <article key={topic.topic} className={`understanding-topic recommendation-${topic.recommendation}`}>
+                <strong>{topic.topic}</strong>
+                <div className="understanding-bars">
+                  <span title="Library coverage">Lib {Math.round(topic.libraryScore * 100)}%</span>
+                  <span title="Recall mastery">You {Math.round(topic.masteryScore * 100)}%</span>
+                </div>
+                <small>{topic.recommendation.toUpperCase()} — {topic.rationale}</small>
+              </article>
+            ))}
+          </div>
         </section>
       )}
 

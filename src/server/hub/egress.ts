@@ -182,6 +182,7 @@ const DEFAULT_PROVIDER_SETTINGS: Array<{
   { providerId: "cryptoTracer", capabilityId: "discovery.locator_external.crypto_tracer.v1", enabled: false, settings: { riskLabel: "high" } },
   { providerId: "gemini", capabilityId: "generation.gemini.selection_explain.v1", enabled: true, settings: { riskLabel: "medium" } },
   { providerId: "gemini", capabilityId: "generation.gemini.source_chat.v1", enabled: true, settings: { riskLabel: "medium" } },
+  { providerId: "gemini", capabilityId: "verification.gemini.independent.v1", enabled: true, settings: { riskLabel: "high" } },
   { providerId: "gemini", capabilityId: "generation.gemini.artifact_builder.v1", enabled: true, settings: { riskLabel: "medium" } },
   { providerId: "gemini", capabilityId: "generation.gemini.audio_script.v1", enabled: true, settings: { riskLabel: "medium" } },
   { providerId: "elevenlabs", capabilityId: "tts.elevenlabs.audio_overview_mp3.v1", enabled: true, settings: { riskLabel: "medium" } },

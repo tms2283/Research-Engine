@@ -19,6 +19,14 @@ const CAPABILITIES: LocatorCapability[] = [
     defaultResultSensitivity: "normal"
   },
   {
+    providerClass: "academic_metadata",
+    label: "Academic Metadata",
+    description: "Multi-index scholarly discovery with provider-level coverage diagnostics.",
+    implemented: true,
+    defaultEnabled: true,
+    defaultResultSensitivity: "metadata_only"
+  },
+  {
     providerClass: "local_index",
     label: "Local Index",
     description: "Already indexed project passages and sources.",
@@ -154,9 +162,9 @@ const EXTERNAL_PROVIDER_CLASS: Record<string, LocatorProviderClass> = {
   exa: "web_search",
   firecrawl: "web_search",
   you: "web_search",
-  semanticscholar: "web_search",
-  pubmed: "web_search",
-  unpaywall: "web_search",
+  semanticscholar: "academic_metadata",
+  pubmed: "academic_metadata",
+  unpaywall: "academic_metadata",
   sec_edgar: "knowledge_graph",
   usaspending: "knowledge_graph",
   opencorporates: "knowledge_graph",
@@ -200,7 +208,7 @@ const EXTERNAL_PROVIDER_CLASS: Record<string, LocatorProviderClass> = {
   torbot: "low_visibility_index",
   cryptoTracer: "infrastructure_history",
   wikipedia: "web_search",
-  academic: "web_search",
+  academic: "academic_metadata",
   local_seed: "web_search"
 };
 

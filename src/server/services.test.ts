@@ -147,10 +147,12 @@ describe("web discovery diagnostics", () => {
       intent: expect.any(String),
       providerClasses: expect.any(Array),
       providerClassCoverage: [
-        { providerClass: "web_search", status: "succeeded", resultCount: 0 },
+        { providerClass: "web_search", status: "skipped", resultCount: 0, reason: "provider_class_not_attempted" },
         { providerClass: "local_index", status: "succeeded", resultCount: 0 }
-      ]
+      ],
+      researchGaps: ["web_search:skipped"]
     });
+    expect(result.warnings).toContain("External discovery was blocked by the project's egress policy or missing action approval.");
   });
 });
 
