@@ -12,6 +12,10 @@ Season 1 (truth) is in this tree. `unrestricted` is not a product egress mode. `
 
 Post-change `npm test`: **110 files / 552 tests**, exit 0, on 2026-10-06. The browser was not re-run.
 
+Thinking panel, same day, after that suite: a question maps to a closed set of methods. Each prompt lens is its own artifact. A missing required heading means that angle did not run. Adjudication stays `unresolved` and `not_run`. Depth is a presentation rendered after the panel. Breakthrough mode is delegated to its existing pathway. Native scientific methods are not imitated. The dialectic protocol is three passes: thesis, antithesis, then synthesis. Skeptic runs red team, structurer runs first principles, visualizer runs the topology scan, and the synthesizer runs the panel.
+
+Utilization hour and Claim week, same day: an unanswered question returns `not_in_sources` instead of a cited summary. The notebook shows the disclaimer, why-this-answer, and a local packet. Insight runs one artifact per selected method. The six-role screen is a fixed script; an outside caller starts at `get_instrument`. Claim week uses the existing epistemic rows. Replay ablation (N29) stays flagged. `npm test`: **113 files / 567 tests**, exit 0. `npm run lint` and `npm run build` exited 0. The browser was not re-run. The desktop and narrow visual pass was not done. The walk is `docs/HOUR_WALK.md`.
+
 July 18 / 248 tests, and the conflicting 534-vs-546 counts, are history. The compact section above is the pre-work snapshot.
 
 **Last updated:** 2026-10-06

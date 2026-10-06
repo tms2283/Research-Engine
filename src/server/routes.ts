@@ -29,7 +29,7 @@ import { closeStructuralGap } from "./hub/gapClose";
 import { exportMemoryLogShaped } from "./hub/memoryExport";
 import { cancelAgentJob, enqueueAcquisitionJob, getAgentJob, listProjectAgentJobs } from "./hub/agentJobs";
 import { captureFromPop, saveSelectionToVault } from "./hub/popCapture";
-import { exportBreakthroughRunArtifact, listThinkingMethods, runBreakthroughMode } from "./hub/thinking";
+import { exportBreakthroughRunArtifact, listThinkingMethods, runBreakthroughMode, runDialecticProtocol, runThinkingPanel } from "./hub/thinking";
 import { listMethodRuns, getMethodRun } from "./hub/thinking/methodRunLedger";
 import { runScientificMethod } from "./hub/scientificMethodRunner";
 import { submitIndependentVerification } from "./hub/independentVerificationRunner";
@@ -63,6 +63,18 @@ import {
   importEpistemicObjectBundle,
   getEpistemicObjectAblation
 } from "./hub/epistemicObjects";
+import { buildResearchPacket } from "./hub/researchPacket";
+import {
+  bindClaimDependency,
+  claimStaleness,
+  knowledgeDelta,
+  markClaimVerified,
+  mintClaim,
+  recordCounterArgument,
+  recordPreregistration,
+  regenerateClaimBriefing,
+  verificationQueue
+} from "./hub/claimWeek";
 import {
 
   chatSources,
@@ -411,6 +423,12 @@ apiRouter.post("/evals/research/bioasq/retrieval/run-scholar-sample", (req, res)
 apiRouter.post("/projects/:id/thinking/breakthrough", (req, res) =>
   asyncRoute(async () => runBreakthroughMode({ ...req.body, projectId: req.params.id }), res)
 );
+apiRouter.post("/projects/:id/thinking/panel", (req, res) =>
+  asyncRoute(async () => runThinkingPanel({ ...req.body, projectId: req.params.id }), res)
+);
+apiRouter.post("/projects/:id/thinking/dialectic", (req, res) =>
+  asyncRoute(async () => runDialecticProtocol({ ...req.body, projectId: req.params.id }), res)
+);
 apiRouter.post("/projects/:id/thinking/scientific", (req, res) =>
   asyncRoute(async () => runScientificMethod({ ...req.body, projectId: req.params.id }), res)
 );
@@ -630,6 +648,26 @@ apiRouter.get("/epistemic-objects/:eoId/timeline", (req, res) => asyncRoute(asyn
 apiRouter.get("/epistemic-objects/:eoId/export", (req, res) => asyncRoute(async () => exportEpistemicObjectBundle(req.params.eoId), res));
 apiRouter.get("/epistemic-objects/:eoId/ablation", (req, res) => asyncRoute(async () => getEpistemicObjectAblation(req.params.eoId), res));
 apiRouter.post("/projects/:id/epistemic-objects/import", (req, res) => asyncRoute(async () => importEpistemicObjectBundle(req.params.id, req.body), res));
+apiRouter.get("/projects/:id/claims/queue", (req, res) => asyncRoute(async () => verificationQueue(req.params.id), res));
+apiRouter.post("/projects/:id/claims/mint", (req, res) => asyncRoute(async () => mintClaim({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/epistemic-objects/:eoId/counter-argument", (req, res) => asyncRoute(async () => recordCounterArgument(req.params.eoId, req.body), res));
+apiRouter.post("/epistemic-objects/:eoId/preregistration", (req, res) => asyncRoute(async () => recordPreregistration(req.params.eoId, req.body), res));
+apiRouter.post("/epistemic-objects/:eoId/verification", (req, res) => asyncRoute(async () => markClaimVerified(req.params.eoId, req.body), res));
+apiRouter.get("/projects/:id/claims/delta", (req, res) => asyncRoute(async () => knowledgeDelta(
+  req.params.id,
+  typeof req.query.from === "string" ? req.query.from : "",
+  typeof req.query.to === "string" ? req.query.to : ""
+), res));
+apiRouter.post("/epistemic-objects/:eoId/dependency", (req, res) => asyncRoute(async () => bindClaimDependency(req.params.eoId), res));
+apiRouter.get("/epistemic-objects/:eoId/staleness", (req, res) => asyncRoute(async () => claimStaleness(req.params.eoId), res));
+apiRouter.post("/epistemic-objects/:eoId/regenerate", (req, res) => asyncRoute(async () => regenerateClaimBriefing(req.params.eoId), res));
+apiRouter.post("/projects/:id/packet", (req, res) => asyncRoute(async () => buildResearchPacket({
+  projectId: req.params.id,
+  question: String(req.body?.question || ""),
+  answer: String(req.body?.answer || ""),
+  auditId: req.body?.auditId ? String(req.body.auditId) : null,
+  passageIds: Array.isArray(req.body?.passageIds) ? req.body.passageIds.filter((item: unknown) => typeof item === "string") : []
+}), res));
 
 // Plugins
 apiRouter.get("/plugins", (_req, res) => asyncRoute(async () => ({ plugins: [] }), res));

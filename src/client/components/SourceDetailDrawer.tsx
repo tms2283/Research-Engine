@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Plus, RefreshCw, Trash2, X, Shield } from "lucide-react";
+import { sourceCardFacts } from "../../shared/sourceCard";
 import { 
   Source, 
   SourceAuditPayload, 
@@ -45,6 +46,11 @@ export function SourceDetailDrawer({
   onUpdateDraft
 }: SourceDetailDrawerProps) {
   const [eventFilter, setEventFilter] = useState<"all" | "ingest" | "refresh" | "update" | "delete">("all");
+  const card = sourceCardFacts(source);
+
+  useEffect(() => {
+    onLoadAudit();
+  }, [source.id]);
   
   const filteredEvents = useMemo(() => {
     if (!audit) return [];
@@ -130,6 +136,20 @@ export function SourceDetailDrawer({
               <p className="mt-4 text-sm text-slate-600 leading-relaxed italic border-l-4 border-slate-200 pl-4">
                 {source.summary || "No summary available."}
               </p>
+              <div className="source-card mt-4 text-sm text-slate-700 space-y-1" aria-label="Source card">
+                <div><span className="font-bold">Orientation:</span> {card.orientation}</div>
+                <div><span className="font-bold">Access:</span> {card.accessClass}</div>
+                {card.warnings.length > 0 && (
+                  <ul className="text-xs text-amber-700 list-disc pl-4">
+                    {card.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+                  </ul>
+                )}
+                {audit && audit.stats.warningCount > 0 && (
+                  <ul className="text-xs text-amber-700 list-disc pl-4">
+                    {audit.stats.warnings.map((warning) => <li key={warning}>{warning.replace(/_/g, " ")}</li>)}
+                  </ul>
+                )}
+              </div>
               <div className="mt-4 text-xs text-slate-400 space-y-1">
                 {source.uri && (
                   <div className="flex items-center gap-1">

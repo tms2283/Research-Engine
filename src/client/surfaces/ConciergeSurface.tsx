@@ -39,6 +39,12 @@ export function ConciergeSurface({
   const [researchLineId, setResearchLineId] = useState("");
   const [claims, setClaims] = useState<Array<{ id: string; title: string; status: string; rung: string }>>([]);
   const [epistemicObjectId, setEpistemicObjectId] = useState("");
+  const [mintTitle, setMintTitle] = useState("");
+  const [mintThesis, setMintThesis] = useState("");
+  const [mintRunId, setMintRunId] = useState("");
+  const [mintFalsifier, setMintFalsifier] = useState("");
+  const [mintRefusal, setMintRefusal] = useState("");
+  const [claimQueue, setClaimQueue] = useState<Array<{ id: string; title: string; reasons: string[] }>>([]);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
@@ -182,6 +188,78 @@ export function ConciergeSurface({
         <div ref={endRef} />
       </div>
 
+      <details className="claim-week">
+        <summary>Claim week</summary>
+        <p className="chat-hint">A method run with passage pins and a falsifier can mint. An unpinned thesis is refused.</p>
+        <label>
+          Title
+          <input value={mintTitle} onChange={(event) => setMintTitle(event.target.value)} aria-label="Claim title" />
+        </label>
+        <label>
+          Thesis
+          <input value={mintThesis} onChange={(event) => setMintThesis(event.target.value)} aria-label="Claim thesis" />
+        </label>
+        <label>
+          Method run
+          <input value={mintRunId} onChange={(event) => setMintRunId(event.target.value)} aria-label="Method run id" />
+        </label>
+        <label>
+          Falsifier
+          <input value={mintFalsifier} onChange={(event) => setMintFalsifier(event.target.value)} aria-label="Falsifier" />
+        </label>
+        <div className="toolbar-actions inline-toolbar">
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => {
+              void api.mintClaim({
+                projectId,
+                title: mintTitle.trim() || "Untitled claim",
+                thesisText: mintThesis.trim() || mintTitle.trim() || "Untitled thesis",
+                methodRunId: mintRunId.trim() || undefined,
+                falsifiers: mintFalsifier.trim() ? [mintFalsifier.trim()] : []
+              }).then(async (result) => {
+                setMintRefusal(result.minted ? "" : (result.refusal || "Mint refused."));
+                if (result.minted && result.object) {
+                  setEpistemicObjectId(result.object.id);
+                  sessionStorage.setItem(`activeClaim:${projectId}`, result.object.id);
+                  const listed = await api.listEpistemicObjects(projectId);
+                  setClaims(listed.objects.map((eo) => ({ id: eo.id, title: eo.title, status: eo.status, rung: eo.rung })));
+                  onNotice(`Claim minted at ${result.object.rung}`);
+                } else {
+                  onNotice(result.refusal || "Mint refused.");
+                }
+              }).catch((caught) => {
+                const message = caught instanceof Error ? caught.message : "Mint refused.";
+                setMintRefusal(message);
+                onError(message);
+              });
+            }}
+          >
+            Mint claim
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => {
+              void api.listClaimQueue(projectId)
+                .then((result) => setClaimQueue(result.rows))
+                .catch((caught) => onError(caught instanceof Error ? caught.message : "Could not load the queue"));
+            }}
+          >
+            Verification queue
+          </button>
+        </div>
+        {mintRefusal && <p className="chat-hint" role="status">{mintRefusal}</p>}
+        {claimQueue.length > 0 && (
+          <ul className="compact-list">
+            {claimQueue.map((row) => (
+              <li key={row.id}>{row.title}: {row.reasons.join(", ")}</li>
+            ))}
+          </ul>
+        )}
+      </details>
       <form className="concierge-composer" onSubmit={(event) => void onSubmit(event)}>
         <label className="sr-only" htmlFor="concierge-input">
           Ask the Concierge

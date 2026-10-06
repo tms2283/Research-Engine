@@ -263,6 +263,10 @@ export function AgentsSurface({
           <span className="eyebrow">Agentic Research Studio</span>
           <h1>Inspectable Pipelines</h1>
           <p>Scout · Structurer · Skeptic · Synthesizer · Explainer · Visualizer</p>
+          <p className="chat-hint">
+            This screen runs that fixed script. It does not choose tools. An outside agent uses the HTTP catalog and starts with get_instrument.
+          </p>
+          <p className="chat-hint">Local-only calls stay on this machine. Provider text requires allow_configured_providers and an approval. Native scientific methods need structured input. Guided: propose, do not fetch, do not egress.</p>
           {agentCapNote && <p className="chat-hint">{agentCapNote}</p>}
         </div>
       </div>

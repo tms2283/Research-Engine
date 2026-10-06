@@ -14,8 +14,11 @@ import { api } from "../api";
 import type { NoteRecord, ProjectSnapshot, SearchResult } from "../../shared/types";
 import { MarkdownLite } from "../components/MarkdownLite";
 import { GroundingPanel } from "../components/GroundingPanel";
+import { LegalDisclaimer } from "../components/LegalDisclaimer";
 import { readFileForIngest } from "../utils/appUtils";
 import { isPopInboxProject } from "../utils/projectLabels";
+import { FIRST_RUN_CONTRACT, GUIDED_CONTRACT } from "../../shared/deskContract";
+import type { RetrievalAuditRecord } from "../../shared/types";
 
 interface NotebookSurfaceProps {
   projectId: string;
@@ -30,6 +33,12 @@ interface NotebookSurfaceProps {
   onOpenDocument?: (documentId: string) => void | Promise<void>;
   onError?: (message: string) => void;
   onNotice?: (message: string) => void;
+}
+
+function auditField(audit: RetrievalAuditRecord, key: string): string {
+  const value = audit.provider?.[key];
+  if (value === undefined || value === null || value === "") return "none";
+  return String(value);
 }
 
 function isPopNote(note: NoteRecord): boolean {
@@ -63,7 +72,10 @@ export default function NotebookSurface({
   const [answer, setAnswer] = useState("");
   const [grounding, setGrounding] = useState<{ score?: number; citationCount?: number; warnings?: string[] } | null>(null);
   const [relatedPassages, setRelatedPassages] = useState<SearchResult[]>([]);
+  const [auditId, setAuditId] = useState<string | null>(null);
+  const [whyAudit, setWhyAudit] = useState<RetrievalAuditRecord | null>(null);
   const [busy, setBusy] = useState(false);
+  const [packetBusy, setPacketBusy] = useState(false);
   const [quickUrl, setQuickUrl] = useState("");
   const [sourceWindow, setSourceWindow] = useState(80);
 
@@ -84,10 +96,11 @@ export default function NotebookSurface({
   async function askProject() {
     if (!question.trim()) return;
     if (!hasSources) {
-      onError?.("Add at least one source before asking questions. Use Search or Quick Add URL.");
+      onError?.("Add a local text or markdown file before asking. Search and provider calls stay off until you approve them.");
       return;
     }
     setBusy(true);
+    setWhyAudit(null);
     try {
       const result = await api.chatSources({
         projectId,
@@ -95,6 +108,7 @@ export default function NotebookSurface({
         sourceIds: scopedCount > 0 ? sourceIds : undefined
       });
       setAnswer(result.answer);
+      setAuditId(result.auditId ?? null);
       setRelatedPassages(result.related ?? []);
       setGrounding({
         score: result.grounding?.score,
@@ -106,6 +120,38 @@ export default function NotebookSurface({
       onError?.(caught instanceof Error ? caught.message : "Could not get an answer");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function showWhy() {
+    if (!auditId) return;
+    try {
+      const listed = await api.listRetrievalAudits(projectId);
+      const match = listed.audits.find((audit) => audit.id === auditId) ?? null;
+      setWhyAudit(match);
+      if (!match) onError?.("The retrieval audit for this answer is not on this project.");
+    } catch (caught) {
+      onError?.(caught instanceof Error ? caught.message : "Could not open why-this-answer");
+    }
+  }
+
+  async function exportPacket() {
+    if (!question.trim() || !answer.trim()) return;
+    setPacketBusy(true);
+    try {
+      const packet = await api.exportPacket({
+        projectId,
+        question: question.trim(),
+        answer,
+        auditId,
+        passageIds: relatedPassages.map((passage) => passage.passageId)
+      });
+      onNotice?.(`Packet saved (${packet.artifactId.slice(0, 12)}…). No provider was called.`);
+      onOpenOutputs?.();
+    } catch (caught) {
+      onError?.(caught instanceof Error ? caught.message : "Could not export the packet");
+    } finally {
+      setPacketBusy(false);
     }
   }
 
@@ -188,12 +234,17 @@ export default function NotebookSurface({
         <div className="getting-started-banner">
           <Sparkles size={20} />
           <div>
-            <strong>Get started in three steps</strong>
+            <strong>Start from a file on this machine</strong>
             <ol>
-              <li>Open <button type="button" className="link-button" onClick={onGoToSearch}>Search</button> and find sources on your topic</li>
-              <li>Click <strong>Ingest</strong> on a result — or paste a URL below</li>
-              <li>Come back here and ask your first research question</li>
+              <li>Upload a text or markdown file below. That ingest stays local.</li>
+              <li>Ask a question the file can answer. If it cannot, the desk says it is not in the sources.</li>
+              <li>Open why-this-answer, the source card, and export one packet.</li>
             </ol>
+            <p className="chat-hint">{FIRST_RUN_CONTRACT}</p>
+            <p className="chat-hint">{GUIDED_CONTRACT}</p>
+            <p className="chat-hint">
+              Search and a pasted URL send work outside the project only after <button type="button" className="link-button" onClick={onGoToSearch}>Search</button> is approved.
+            </p>
           </div>
         </div>
       )}
@@ -261,6 +312,7 @@ export default function NotebookSurface({
             <Send size={16} />
             {busy ? "Thinking…" : "Ask"}
           </button>
+          <LegalDisclaimer />
           {answer && (
             <div className="chat-answer">
               {grounding && (
@@ -271,6 +323,26 @@ export default function NotebookSurface({
                   warnings={grounding.warnings}
                   passageCount={relatedPassages.length}
                 />
+              )}
+              <div className="toolbar-actions inline-toolbar">
+                <button type="button" className="secondary-button" onClick={() => void showWhy()} disabled={!auditId}>
+                  Why this answer
+                </button>
+                <button type="button" className="secondary-button" onClick={() => void exportPacket()} disabled={packetBusy}>
+                  {packetBusy ? "Saving packet…" : "Export packet"}
+                </button>
+              </div>
+              {whyAudit && (
+                <div className="why-this-answer" aria-label="Why this answer">
+                  <strong>Why this answer</strong>
+                  <p>Query: {whyAudit.query}</p>
+                  <p>Reason: {whyAudit.reason}</p>
+                  <p>Requested provider: {auditField(whyAudit, "requestedProvider")}</p>
+                  <p>Actual provider: {auditField(whyAudit, "actualProvider")}</p>
+                  <p>Egress blocked: {auditField(whyAudit, "egressBlocked")}</p>
+                  <p>Provider call attempted: {auditField(whyAudit, "egressAttempted")}</p>
+                  <p>Passages: {(whyAudit.retrievedPassages ?? []).map((passage) => passage.passageId).join(", ") || "none"}</p>
+                </div>
               )}
               <MarkdownLite content={answer} />
               {relatedPassages.length > 0 && (

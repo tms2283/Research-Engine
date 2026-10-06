@@ -363,10 +363,31 @@ export async function chatSources(input: unknown) {
       score: 0,
       warnings: ["answer_no_evidence"]
     };
+    const auditId = recordChatAudit(parsed.projectId, question, parsed.sourceIds ?? [], config, [], grounding, false, "no sources", "local-fallback", "", false);
     return {
-      answer: "**No evidence found** in your project sources for this question. Add sources via Search or Quick Add URL, then try again.",
+      answer: "**No evidence found** in this project's sources. Add a local text or markdown file, then ask again. Search and provider calls stay off until you approve them.",
       grounding,
       messageId: id("msg"),
+      auditId,
+      related: [] as SearchResult[]
+    };
+  }
+
+  if (!passagesAnswerQuestion(question, searchResults)) {
+    const grounding: GroundingReport = {
+      isGrounded: false,
+      totalCitations: 0,
+      invalidCitations: [],
+      unsupportedClaims: [],
+      score: 0,
+      warnings: ["not_in_sources"]
+    };
+    const auditId = recordChatAudit(parsed.projectId, question, parsed.sourceIds ?? [], config, searchResults, grounding, false, "question not in sources", "local-fallback", "", false);
+    return {
+      answer: "**Not in the sources.** The library was searched. No stored passage answers this question. This is not a guess from outside the project.",
+      grounding,
+      messageId: id("msg"),
+      auditId,
       related: [] as SearchResult[]
     };
   }
@@ -458,42 +479,104 @@ Return markdown with inline citations.`;
     ].join("\n");
   }
 
-  const db = getDb();
-  const auditId = id("raudit");
-  const timestamp = nowIso();
-  db.prepare(`
-    insert into retrieval_audits (id, project_id, query, source_scope_json, retrieval_config_json, retrieved_passages_json, provider_json, reason, created_at)
-    values (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    auditId,
+  const auditId = recordChatAudit(
     parsed.projectId,
     question,
-    json({ sourceIds: parsed.sourceIds ?? [] }),
-    json(config),
-    json(searchResults.map((r) => ({ passageId: r.passageId, score: r.score, reason: r.reason }))),
-    json({
-      mode: "chat_sources",
-      groundingScore: grounding.score,
-      requestedProvider: "gemini",
-      actualProvider: generatedAnswer ? "gemini" : "local-fallback",
-      egressBlocked: !providerAllowed,
-      egressReason: providerEgressDenialReason(decision, control)
-    }),
+    parsed.sourceIds ?? [],
+    config,
+    searchResults,
+    grounding,
+    !providerAllowed,
     "chat_sources",
-    timestamp
+    generatedAnswer ? "gemini" : "local-fallback",
+    providerEgressDenialReason(decision, control),
+    true
   );
 
   return {
     answer: finalAnswer,
     grounding,
     messageId: id("msg"),
+    auditId,
     related: searchResults
   };
 }
 
+const QUESTION_STOP = new Set([
+  "what", "does", "do", "the", "sources", "source", "about", "according", "these", "this",
+  "from", "with", "that", "have", "your", "into", "when", "where", "which", "would",
+  "could", "should", "there", "their", "them", "than", "then", "only", "also", "because",
+  "through", "using", "used", "say", "says", "tell", "project"
+]);
+
+/** A retrieved passage answers the question only when its content contains the question's content words. */
+export function passagesAnswerQuestion(question: string, passages: Array<{ content: string }>): boolean {
+  const tokens = question
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length >= 5 && !QUESTION_STOP.has(token));
+  if (tokens.length === 0) return passages.length > 0;
+  const words = new Set(
+    passages
+      .map((passage) => passage.content.toLowerCase())
+      .join("\n")
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+  );
+  const hits = tokens.filter((token) => words.has(token));
+  return hits.length > 0 && hits.length / tokens.length >= 0.5;
+}
+
+function recordChatAudit(
+  projectId: string,
+  question: string,
+  sourceIds: string[],
+  config: ReturnType<typeof getRetrievalConfig>,
+  searchResults: SearchResult[],
+  grounding: GroundingReport,
+  egressBlocked: boolean,
+  reason: string,
+  actualProvider = "local-fallback",
+  egressReason = "",
+  egressAttempted = true
+): string {
+  const auditId = id("raudit");
+  getDb().prepare(`
+    insert into retrieval_audits (id, project_id, query, source_scope_json, retrieval_config_json, retrieved_passages_json, provider_json, reason, created_at)
+    values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    auditId,
+    projectId,
+    question,
+    json({ sourceIds }),
+    json(config),
+    json(searchResults.map((result) => ({ passageId: result.passageId, score: result.score, reason: result.reason }))),
+    json({
+      mode: "chat_sources",
+      groundingScore: grounding.score,
+      requestedProvider: "gemini",
+      actualProvider,
+      egressBlocked,
+      egressReason,
+      egressAttempted
+    }),
+    reason,
+    nowIso()
+  );
+  return auditId;
+}
+
 function buildFallbackAnswer(question: string, passages: SearchResult[]) {
   const bullets = passages.slice(0, 5).map((passage, index) => `- [S${index + 1}] ${passage.content.slice(0, 220)}…`);
-  return `## Grounded summary (local fallback)\n\n**Question:** ${question}\n\n${bullets.join("\n")}\n\n_Set GEMINI_API_KEY for full synthesis._`;
+  return [
+    "## Grounded summary (local fallback)",
+    "",
+    `**Question:** ${question}`,
+    "",
+    bullets.join("\n"),
+    "",
+    "_A named model did not run. This summary stays on the machine because egress was not approved._"
+  ].join("\n");
 }
 
 export async function explainSelection(input: unknown) {
@@ -570,7 +653,7 @@ export function getRetrievalConfig(projectId: string): RetrievalConfig {
   const stored = row ? { ...defaultConfig, ...parseJson(row.config_json, defaultConfig) } : defaultConfig;
   const project = db.prepare("select id from projects where id = ?").get(projectId);
   if (!project) return stored;
-  const effective = embeddingProviderForProject(projectId, stored.embeddingProvider);
+  const effective = embeddingProviderForProject(projectId, stored.embeddingProvider ?? undefined);
   if (effective === "heuristic") {
     return { ...stored, embeddingProvider: "heuristic", embeddingModel: "heuristic" };
   }

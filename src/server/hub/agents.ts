@@ -10,13 +10,17 @@ import {
 import { recordActivity } from "./activity";
 import { getProject } from "./projects";
 import { hybridSearch } from "./retrieval";
-import { runInsightSynthesis, selectDiversePassages, selectDiversePassagesAcrossProjects, type InsightMode } from "./insightEngine";
+import { buildInstrumentReading } from "./instrument";
+import { FIRST_RUN_CONTRACT, GUIDED_CONTRACT } from "../../shared/deskContract";
+import { runInsightSynthesis, selectDiversePassages, selectDiversePassagesAcrossProjects } from "./insightEngine";
+import { buildPresentationPrompt, roleProcedure } from "./thinking/panelPlan";
+import { formatPanelFindings, runThinkingPanel } from "./thinking/panelRunner";
+import { runTopologyScan } from "./thinking/topologyRunner";
 import { createAutoResearchReportArtifact } from "./autoResearchReport";
 import { createAgentRunReportArtifact } from "./agentRunReport";
 import { clearAgentRunStream, publishAgentRunEvent } from "./autoResearchStream";
 import type { AutoResearchCoverageDetail, AutoResearchOutlineNode } from "../../shared/types";
 import { callGemini } from "./providers";
-import { resolveFrameworkDirectives } from "./synthesisFrameworks";
 import { discoverObscureAcademic } from "./academicObscure";
 import { discoverSources } from "./sourceDiscovery";
 import { createCoverageLedger, recordCoverageAttempt, type CoverageLedgerSnapshot, type SearchAttemptStatus } from "./coverageLedger";
@@ -50,22 +54,62 @@ export function updateAgentRun(runId: string, status: "running" | "paused" | "st
   return getAgentRun(runId);
 }
 
+function assertSearchOpen(projectId: string) {
+  const reading = buildInstrumentReading(projectId);
+  const searchComplete = Boolean((reading.library as { searchComplete: boolean }).searchComplete);
+  if (searchComplete) {
+    throw new Error("Instrument reported a completed search. The session stops.");
+  }
+  return reading;
+}
+
+function deskStepInput(goal: string, autonomy: AutonomyLevel, reading: ReturnType<typeof buildInstrumentReading>) {
+  return {
+    goal,
+    pipeline: "fixed_script",
+    catalog: "http_tools",
+    contract: FIRST_RUN_CONTRACT,
+    instrument: {
+      moveId: reading.move.id,
+      searchComplete: false,
+      agentMayEgress: reading.custody.agentMayEgress,
+      agentMayFetch: reading.custody.agentMayFetch
+    },
+    ...(autonomy === "guided" ? { guided: GUIDED_CONTRACT } : {})
+  };
+}
+
 export async function createAgentRun(input: unknown) {
   const parsed = createAgentRunSchema.parse(input);
   const db = getDb();
   const timestamp = nowIso();
   const runId = id("run");
+  const reading = assertSearchOpen(parsed.projectId);
+  const budget = {
+    ...parsed.budgetJson,
+    pipeline: "fixed_script",
+    catalog: "http_tools",
+    contract: FIRST_RUN_CONTRACT,
+    instrument: {
+      moveId: reading.move.id,
+      searchComplete: false,
+      agentMayEgress: reading.custody.agentMayEgress,
+      agentMayFetch: reading.custody.agentMayFetch
+    },
+    ...(parsed.autonomyLevel === "guided" ? { guided: GUIDED_CONTRACT } : {})
+  };
 
   db.prepare(`
     insert into agent_runs (id, project_id, goal, autonomy_level, status, budget_json, created_at, updated_at)
     values (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(runId, parsed.projectId, parsed.goal, parsed.autonomyLevel, "running", json(parsed.budgetJson), timestamp, timestamp);
+  `).run(runId, parsed.projectId, parsed.goal, parsed.autonomyLevel, "running", json(budget), timestamp, timestamp);
 
-  // Insert the first step as 'running' immediately so getAgentRun returns it
+  // Insert the first step as 'running' immediately so getAgentRun returns it.
+  // The six roles stay a script. Scout is still the first step.
   db.prepare(`
     insert into agent_steps (id, run_id, role, status, input_json, created_at, updated_at)
     values (?, ?, ?, ?, ?, ?, ?)
-  `).run(id("step"), runId, "scout", "running", json({ goal: parsed.goal }), timestamp, timestamp);
+  `).run(id("step"), runId, "scout", "running", json(deskStepInput(parsed.goal, parsed.autonomyLevel, reading)), timestamp, timestamp);
 
   recordActivity(parsed.projectId, "agent_run_created", `Started agent run "${parsed.goal}"`, "agent_run", runId, {
     autonomyLevel: parsed.autonomyLevel
@@ -126,7 +170,7 @@ async function runAgentExecutionLoop(runId: string, projectId: string, goal: str
         db.prepare(`
           insert into agent_steps (id, run_id, role, status, input_json, created_at, updated_at)
           values (?, ?, ?, ?, ?, ?, ?)
-        `).run(stepId, runId, role, "running", json({ goal }), timestamp, timestamp);
+        `).run(stepId, runId, role, "running", json(deskStepInput(goal, autonomy, assertSearchOpen(projectId))), timestamp, timestamp);
 
         publishAgentRunEvent(runId, "node_start", { nodeId: role, label: role, role });
 
@@ -927,57 +971,91 @@ async function executeAgentRole(
     }
 
     const passages = await hybridSearch({ projectId, query: goal, limit: 12 });
-    
-    const rolePrompts: Record<string, string> = {
-      scout: "Analyze the sources for any evidence related to the goal. Identify key passages and potential evidence gaps. Prioritize obscure or cross-domain material when present.",
-      structurer: "Organize the findings into a logical framework. Define key themes and evidence clusters.",
-      skeptic: "Challenge the findings. Identify contradictions, weak evidence, and alternative interpretations.",
-      synthesizer: "Draft a comprehensive summary of the grounded research findings, including supporting evidence and confidence levels.",
-      explainer: "Develop multiple explanation variants for different depth levels (e.g. child, expert).",
-      visualizer: "Propose visual specifications (diagrams, maps, matrices) that would best support the findings."
-    };
+    const procedure = roleProcedure(role);
 
-    const synthesizerFrameworks = role === "synthesizer"
-      ? resolveFrameworkDirectives(frameworkIds)
-      : [];
-
-    if (role === "synthesizer" && synthesizerFrameworks.length > 0) {
-      const mode: InsightMode = frameworkIds.includes("breakthrough_lens")
-        ? "breakthrough"
-        : frameworkIds.includes("serendipity_scan")
-          ? "serendipity"
-          : "standard";
+    if (procedure.kind === "framework") {
       try {
         const report = await runInsightSynthesis({
           projectId,
           prompt: goal,
-          mode,
-          frameworkIds,
-          maxPassages: 16
+          mode: "standard",
+          frameworkIds: [procedure.frameworkId],
+          maxPassages: 12
         });
         return {
-          summary: `Insight Lab synthesis (${mode}, grounding ${Math.round(report.groundingScore * 100)}%).`,
+          summary: `${procedure.frameworkId} method (grounding ${Math.round(report.groundingScore * 100)}%).`,
           findings: report.synthesisMarkdown,
           sourcesUsed: [...new Set(report.passages.map((passage) => passage.sourceId))],
-          insightReportId: report.id
+          insightReportId: report.id,
+          methodId: procedure.frameworkId
         };
-      } catch {
-        // Fall through to inline Gemini synthesizer when Insight Lab cannot run.
+      } catch (error) {
+        return {
+          summary: `${procedure.frameworkId} did not run.`,
+          findings: error instanceof Error ? error.message : "Method did not run.",
+          sourcesUsed: []
+        };
       }
     }
 
-    const prompt = [
-      `AGENT ROLE: ${role.toUpperCase()}`,
-      `GOAL: ${goal}`,
-      `PROTOCOL: ${rolePrompts[role]}`,
-      role === "synthesizer" && synthesizerFrameworks.length
-        ? `THINKING FRAMEWORKS:\n${synthesizerFrameworks.map((framework) => `### ${framework.name}\n${framework.promptDirective}`).join("\n\n")}`
-        : "",
-      scoutContext ? `OBSCURE ACADEMIC DISCOVERY:\n${scoutContext}` : "",
-      "",
-      "SOURCES:",
-      passages.map((p, i) => `[S${i+1}] ${p.title}: ${p.content.slice(0, 500)}`).join("\n\n")
-    ].filter(Boolean).join("\n");
+    if (procedure.kind === "topology") {
+      const topology = runTopologyScan(projectId);
+      const findings = [
+        "## Structural Gaps",
+        topology.structuralTargets.length > 0
+          ? topology.structuralTargets.map((target) => `- ${target.labelA} ↔ ${target.labelB}. ${target.rationale}`).join("\n")
+          : "No structural gap was computed.",
+        "",
+        "## Top Bridges",
+        topology.bridges.length > 0 ? topology.bridges.map((bridge) => `- ${bridge.label}`).join("\n") : "No bridge was computed.",
+        "",
+        "## Communities",
+        `Community count: ${topology.metrics.communityCount}.`
+      ].join("\n");
+      return {
+        summary: `Topology scan: ${topology.structuralTargets.length} gap target(s).`,
+        findings,
+        sourcesUsed: []
+      };
+    }
+
+    if (procedure.kind === "panel") {
+      try {
+        const panel = await runThinkingPanel({
+          projectId,
+          prompt: goal,
+          methodIds: frameworkIds.slice(0, 6),
+          maxPassages: 12
+        });
+        return {
+          summary: `Thinking panel (${panel.shape}, ${panel.status}).`,
+          findings: `${formatPanelFindings(panel)}\n\n${FIRST_RUN_CONTRACT}`,
+          sourcesUsed: [...new Set(passages.map((passage) => passage.sourceId))],
+          methodRunId: panel.methodRunId,
+          pipeline: "fixed_script"
+        };
+      } catch (error) {
+        return {
+          summary: "Thinking panel did not run.",
+          findings: error instanceof Error ? error.message : "Thinking panel did not run.",
+          sourcesUsed: []
+        };
+      }
+    }
+
+    const depthMode = typeof budgetJson.depthMode === "string" ? budgetJson.depthMode : "student";
+    const passageText = passages.map((p, i) => `[S${i + 1}] ${p.title}: ${p.content.slice(0, 500)}`).join("\n\n");
+    const prompt = procedure.kind === "presentation"
+      ? buildPresentationPrompt(goal, depthMode, passageText)
+      : [
+          `AGENT ROLE: ${role.toUpperCase()}`,
+          `GOAL: ${goal}`,
+          "PROTOCOL: Retrieve passages and name evidence gaps. Do not apply a reasoning framework.",
+          scoutContext ? `OBSCURE ACADEMIC DISCOVERY:\n${scoutContext}` : "",
+          "",
+          "SOURCES:",
+          passageText
+        ].filter(Boolean).join("\n");
 
     // The same action approval controls both optional discovery and generation.
     const egress = makeEgressDecision(
@@ -1004,10 +1082,21 @@ async function executeAgentRole(
        };
     }
 
+    const guided = typeof budgetJson.guided === "string" ? budgetJson.guided : "";
     return {
-      summary: `Completed ${role} stage (Local Deterministic).`,
-      findings: `Local fallback findings for ${role} regarding "${goal}".`,
-      sourcesUsed: passages.map(p => p.sourceId)
+      summary: "Provider call denied.",
+      findings: [
+        "Denied. An unapproved or local-only call did not leave the machine and did not produce a model answer.",
+        FIRST_RUN_CONTRACT,
+        guided,
+        passages.length
+          ? `Retrieved ${passages.length} stored passage(s). Retrieval is not an answer.`
+          : "No stored passage was retrieved."
+      ].filter(Boolean).join("\n"),
+      sourcesUsed: passages.map(p => p.sourceId),
+      egressDenied: true,
+      actualProvider: "local-fallback",
+      pipeline: "fixed_script"
     };
   } catch (error) {
     return {

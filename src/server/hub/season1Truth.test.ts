@@ -33,7 +33,8 @@ describe("season 1 truth", () => {
     expect(createProjectSchema.safeParse({ name: "Closed", egressMode: "unrestricted" }).success).toBe(false);
     expect(updateProjectSchema.safeParse({ egressMode: "unrestricted" }).success).toBe(false);
     expect(() => createProject({ name: "Closed project", egressMode: "unrestricted" })).toThrow();
-    expect(() => updateProject(handle.projectId, { egressMode: "unrestricted" })).toThrow();
+    const projectId = handle.projectId;
+    expect(() => updateProject(projectId, { egressMode: "unrestricted" })).toThrow();
     expect(getProject(handle.projectId).egressMode).toBe("local_only");
   });
 

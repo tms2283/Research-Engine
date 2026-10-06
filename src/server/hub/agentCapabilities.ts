@@ -12,6 +12,8 @@ import {
   hybridSearchSchema,
   breakthroughModeSchema,
   listThinkingMethodsSchema,
+  thinkingPanelSchema,
+  dialecticProtocolSchema,
   runScientificMethodSchema,
   runIndependentVerificationSchema,
   evaluateComparativeResearchFixtureSchema,
@@ -162,6 +164,18 @@ export function listAgentTools(): AgentToolDescriptor[] {
     tool("run_breakthrough_mode", "Composed pathway: topology gaps → creative pack → adversarial pack with MethodRun provenance", {
       schema: breakthroughModeSchema,
       path: "/api/projects/:id/thinking/breakthrough",
+      requiresEgress: true,
+      refusesUngrounded: true
+    }),
+    tool("run_thinking_panel", "Run a closed panel of thinking methods as separate artifacts. Disagreement stays unresolved and depth is presentation only.", {
+      schema: thinkingPanelSchema,
+      path: "/api/projects/:id/thinking/panel",
+      requiresEgress: true,
+      refusesUngrounded: true
+    }),
+    tool("run_dialectic_protocol", "Thesis, then antithesis, then synthesis on the same passages. The synthesis does not verify the claim.", {
+      schema: dialecticProtocolSchema,
+      path: "/api/projects/:id/thinking/dialectic",
       requiresEgress: true,
       refusesUngrounded: true
     }),

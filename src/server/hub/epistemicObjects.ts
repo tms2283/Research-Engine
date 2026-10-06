@@ -132,6 +132,16 @@ function diffSnapshots(before: EoSnapshot, after: EoSnapshot): Record<string, { 
   return diff;
 }
 
+export function appendEpistemicEvent(
+  eoId: string,
+  kind: string,
+  message: string,
+  payload: Record<string, unknown> = {}
+) {
+  const lineId = getEpistemicObject(eoId).researchLineId;
+  appendEoEvent(eoId, kind, message, payload, lineId);
+}
+
 function appendEoEvent(
   eoId: string,
   kind: string,

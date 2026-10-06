@@ -1,4 +1,5 @@
 import { Scale, ShieldAlert } from "lucide-react";
+import { DESK_DISCLAIMER } from "../../shared/deskContract";
 
 export function LegalDisclaimer() {
   return (
@@ -8,9 +9,8 @@ export function LegalDisclaimer() {
         <span>Legal & Research Disclaimer</span>
       </div>
       <p>
-        Research Workbench is a local-first analysis tool. AI-generated explanations and artifacts are 
-        grounded in your notebook sources but may contain errors or hallucinated synthesis. 
-        Always verify critical claims against primary source passages.
+        {DESK_DISCLAIMER} Research Workbench is a local-first analysis tool. Generated explanations may
+        contain errors. Verify critical claims against the source passages.
       </p>
       <div className="disclaimer-footer">
         <Scale size={12} />

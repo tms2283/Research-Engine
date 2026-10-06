@@ -14,6 +14,8 @@ describe("agentCapabilities", () => {
     expect(tools.some((tool) => tool.name === "pin_evidence")).toBe(true);
     expect(tools.some((tool) => tool.name === "epistemic_object_propose" && tool.refusesUngrounded)).toBe(true);
     expect(tools.some((tool) => tool.name === "run_scientific_method" && tool.refusesUngrounded)).toBe(true);
+    expect(tools.some((tool) => tool.name === "run_thinking_panel" && tool.refusesUngrounded)).toBe(true);
+    expect(tools.some((tool) => tool.name === "run_dialectic_protocol" && tool.refusesUngrounded)).toBe(true);
     expect(tools.some((tool) => tool.name === "submit_independent_verification" && tool.refusesUngrounded)).toBe(true);
     expect(tools.some((tool) => tool.name === "create_forecast_shadow" && tool.refusesUngrounded)).toBe(true);
     expect(tools.some((tool) => tool.name === "resolve_forecast_shadow" && tool.refusesUngrounded)).toBe(true);

@@ -110,11 +110,11 @@ const PROTOCOL_METHODS: MethodDescriptor[] = [
     name: "Dialectic Protocol",
     kind: "protocol",
     category: "logic",
-    description: "Thesis / antithesis / synthesis across conflicting sources (multi-pass).",
+    description: "Three passes on the same passages: thesis, then antithesis, then a synthesis that quotes both and keeps residual uncertainty.",
     outputSections: ["Thesis", "Antithesis", "Synthesis", "Residual Uncertainty"],
     cost: 4,
     falsifiability: "encouraged",
-    steps: ["dialectical"]
+    steps: ["dialectic_thesis", "dialectic_antithesis", "dialectic_synthesis"]
   }
 ];
 

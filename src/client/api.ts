@@ -547,7 +547,13 @@ export const api = {
     ),
   agentOpenApi: () => request<Record<string, unknown>>("/agent/openapi.json"),
   chatSources: (payload: any) =>
-    request<{ answer: string; grounding: any; messageId?: string; related?: SearchResult[] }>(`/projects/${payload.projectId}/ask`, { method: "POST", ...jsonBody(payload) }),
+    request<{ answer: string; grounding: any; messageId?: string; auditId?: string; related?: SearchResult[] }>(`/projects/${payload.projectId}/ask`, { method: "POST", ...jsonBody(payload) }),
+  exportPacket: (payload: { projectId: string; question: string; answer: string; auditId?: string | null; passageIds?: string[] }) =>
+    request<{ artifactId: string; markdown: string }>(`/projects/${payload.projectId}/packet`, { method: "POST", ...jsonBody(payload) }),
+  mintClaim: (payload: { projectId: string; title: string; thesisText: string; methodRunId?: string; falsifiers?: string[] }) =>
+    request<{ minted: boolean; refusal: string | null; object: EpistemicObjectPayload | null }>(`/projects/${payload.projectId}/claims/mint`, { method: "POST", ...jsonBody(payload) }),
+  listClaimQueue: (projectId: string) =>
+    request<{ rows: Array<{ id: string; title: string; reasons: string[] }> }>(`/projects/${projectId}/claims/queue`),
   explainSelection: (payload: any) =>
     request<{ explanation: string }>(`/projects/${payload.projectId}/explain`, { method: "POST", ...jsonBody(payload) }),
   hybridSearch: (payload: any) =>
@@ -860,6 +866,25 @@ export const api = {
       steps?: string[];
     }> }>(`/thinking/methods${suffix}`);
   },
+  runThinkingPanel: (payload: {
+    projectId: string;
+    prompt: string;
+    shape?: "support_check" | "coverage_gap" | "breakthrough" | "neglected_view" | "causation" | "literature";
+    methodIds?: string[];
+    depthMode?: "child" | "student" | "practitioner" | "expert" | "socratic" | "analogy" | "executive";
+    sourceIds?: string[];
+    maxPassages?: number;
+    egress?: { approved: boolean; redaction: "none" | "mask_sensitive" };
+  }) =>
+    request<Record<string, unknown>>(`/projects/${payload.projectId}/thinking/panel`, { method: "POST", ...jsonBody(payload) }),
+  runDialecticProtocol: (payload: {
+    projectId: string;
+    prompt: string;
+    sourceIds?: string[];
+    maxPassages?: number;
+    egress?: { approved: boolean; redaction: "none" | "mask_sensitive" };
+  }) =>
+    request<Record<string, unknown>>(`/projects/${payload.projectId}/thinking/dialectic`, { method: "POST", ...jsonBody(payload) }),
   runBreakthroughMode: (payload: {
     projectId: string;
     prompt: string;

@@ -270,6 +270,36 @@ export const listThinkingMethodsSchema = z.object({
   category: z.string().min(1).max(40).optional()
 });
 
+export const questionShapeSchema = z.enum([
+  "support_check",
+  "coverage_gap",
+  "breakthrough",
+  "neglected_view",
+  "causation",
+  "literature"
+]);
+
+/** One question, several methods, each with its own artifact. Depth is presentation only. */
+export const thinkingPanelSchema = z.object({
+  projectId: z.string().min(1),
+  prompt: z.string().min(4).max(4000),
+  shape: questionShapeSchema.optional(),
+  methodIds: z.array(z.string().min(1).max(80)).max(6).optional(),
+  depthMode: depthModeSchema.optional(),
+  sourceIds: z.array(z.string().min(1).max(120)).max(25).optional(),
+  maxPassages: z.number().int().min(4).max(30).optional(),
+  egress: egressControlSchema.optional()
+});
+
+/** Thesis, then antithesis, then synthesis. Three passes on the same prompt. */
+export const dialecticProtocolSchema = z.object({
+  projectId: z.string().min(1),
+  prompt: z.string().min(4).max(4000),
+  sourceIds: z.array(z.string().min(1).max(120)).max(25).optional(),
+  maxPassages: z.number().int().min(4).max(30).optional(),
+  egress: egressControlSchema.optional()
+});
+
 export const obscureAcademicDiscoverySchema = z.object({
   projectId: z.string().min(1),
   query: z.string().min(2).max(500),

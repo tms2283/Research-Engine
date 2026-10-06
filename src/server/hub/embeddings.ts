@@ -1,8 +1,9 @@
 import { getDb, json } from "../db/index";
-import { embeddingRegistry } from "./embeddingRegistry";
+import { embeddingRegistry, type EmbeddingResult } from "./embeddingRegistry";
 import { providerEnv } from "../config";
 import { Row } from "./common";
 import { getProject } from "./projects";
+import { canUseProviderEgress, isProviderCapabilityEnabled, makeEgressDecision, resolveEgressControl } from "./egress";
 
 export function cosineSimilarity(a: number[], b: number[]): number {
   if (!a.length || !b.length || a.length !== b.length) return 0;
@@ -18,17 +19,76 @@ export function cosineSimilarity(a: number[], b: number[]): number {
   return denom > 0 ? dot / denom : 0;
 }
 
-export async function embedAndStorePassage(passageId: string, text: string) {
+export const GEMINI_EMBEDDING_CAPABILITY = "embedding.gemini.passage.v1";
+
+function embeddingTarget(providerId: string): { capabilityId: string; host: string } {
+  if (providerId === "lm-studio") {
+    return { capabilityId: "embedding.lm-studio.passage.v1", host: "localhost" };
+  }
+  return { capabilityId: GEMINI_EMBEDDING_CAPABILITY, host: "generativelanguage.googleapis.com" };
+}
+
+export async function embedAndStorePassage(
+  passageId: string,
+  text: string,
+  options?: {
+    approved?: boolean;
+    embed?: (providerId: string, value: string) => Promise<EmbeddingResult>;
+  }
+) {
   const row = getDb().prepare("select project_id from passages where id = ?").get(passageId) as Row | undefined;
   if (!row) throw new Error("Passage not found");
-  const providerId = embeddingProviderForProject(String(row.project_id));
-  const result = await embeddingRegistry.embedWithProvider(providerId, text.slice(0, 8000));
-  getDb().prepare(`
-    update passages
-    set embedding_json = ?, embedding_model = ?, embedding_provider = ?
-    where id = ?
-  `).run(json(result.embedding), result.model, result.provider, passageId);
-  return result;
+  const projectId = String(row.project_id);
+  const requested = embeddingRegistry.activeProvider.id || "heuristic";
+  const approved = options?.approved === true;
+  const embed = options?.embed ?? ((providerId: string, value: string) => embeddingRegistry.embedWithProvider(providerId, value));
+  const slice = text.slice(0, 8000);
+  const bytes = Buffer.byteLength(slice, "utf8");
+
+  const store = (result: EmbeddingResult, model: string, provider: string) => {
+    getDb().prepare(`
+      update passages
+      set embedding_json = ?, embedding_model = ?, embedding_provider = ?
+      where id = ?
+    `).run(json(result.embedding), model, provider, passageId);
+    return { ...result, model, provider };
+  };
+
+  if (!requested || requested === "heuristic") {
+    const local = await embed("heuristic", slice);
+    return store(local, "heuristic", "heuristic");
+  }
+
+  const project = getProject(projectId);
+  const target = embeddingTarget(requested);
+  const effective = embeddingProviderForProject(projectId, requested, approved);
+  const capabilityOn = isProviderCapabilityEnabled(projectId, requested, target.capabilityId);
+  const policyAllows = effective !== "heuristic" && capabilityOn && approved;
+
+  if (!policyAllows) {
+    makeEgressDecision(
+      project,
+      requested,
+      target.capabilityId,
+      target.host,
+      [],
+      [passageId],
+      bytes,
+      resolveEgressControl({ approved: false, redaction: "none" })
+    );
+    const local = await embed("heuristic", slice);
+    return store(local, "heuristic", "heuristic");
+  }
+
+  const remote = await embed(effective, slice);
+  const ran = remote.provider === effective && remote.model !== "heuristic" && remote.model.trim().length > 0;
+  const control = resolveEgressControl({ approved: ran, redaction: "none" });
+  const decision = makeEgressDecision(project, requested, target.capabilityId, target.host, [], [passageId], bytes, control);
+  if (!ran || !canUseProviderEgress(decision, control)) {
+    const local = await embed("heuristic", slice);
+    return store(local, "heuristic", "heuristic");
+  }
+  return store(remote, remote.model, remote.provider);
 }
 
 export function embeddingProviderForProject(

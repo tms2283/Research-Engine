@@ -33,6 +33,11 @@ describe("thinking methodRegistry", () => {
     expect(methods.some((method) => method.id === "structural_gap_scan" && method.kind === "topology")).toBe(true);
     expect(methods.some((method) => method.id === "breakthrough_mode" && method.kind === "protocol")).toBe(true);
     expect(getMethodDescriptor("adversarial_pack")?.steps).toEqual(["red_team", "steel_man"]);
+    expect(getMethodDescriptor("dialectic_protocol")?.steps).toEqual([
+      "dialectic_thesis",
+      "dialectic_antithesis",
+      "dialectic_synthesis"
+    ]);
     expect(getMethodDescriptor("causal_dag_analysis")).toMatchObject({ kind: "native", category: "scientific" });
     expect(BREAKTHROUGH_PROMPT_PACK).toContain("serendipity_scan");
   });

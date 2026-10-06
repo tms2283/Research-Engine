@@ -18,6 +18,21 @@ import { ResearchIntegrityLab } from "../components/ResearchIntegrityLab";
 
 type InsightMode = "standard" | "serendipity" | "breakthrough";
 
+interface PanelMemberView {
+  methodId: string;
+  name?: string;
+  status: string;
+  markdown?: string;
+}
+
+interface PanelView {
+  shape: string;
+  status: string;
+  note?: string;
+  members: PanelMemberView[];
+  adjudication?: { status?: string; verification?: string };
+}
+
 interface Framework {
   id: string;
   name: string;
@@ -74,6 +89,7 @@ export function InsightSurface({
   const [mode, setMode] = useState<InsightMode>("breakthrough");
   const [prompt, setPrompt] = useState("");
   const [report, setReport] = useState<InsightReport | null>(null);
+  const [panel, setPanel] = useState<PanelView | null>(null);
   const [breakthrough, setBreakthrough] = useState<BreakthroughReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [breakthroughBusy, setBreakthroughBusy] = useState(false);
@@ -203,6 +219,33 @@ export function InsightSurface({
     setBusy(true);
     setBreakthrough(null);
     try {
+      if (selectedFrameworks.length === 0) {
+        onError?.("Choose one method, or several to run them as separate artifacts.");
+        return;
+      }
+      if (selectedFrameworks.length > 1) {
+        const result = await api.runThinkingPanel({
+          projectId,
+          prompt: prompt.trim(),
+          methodIds: selectedFrameworks.slice(0, 6),
+          sourceIds: sourceIds.length > 0 ? sourceIds : undefined,
+          egress: await resolveEgress?.("Run thinking panel")
+        });
+        const members = Array.isArray(result.members) ? result.members as PanelMemberView[] : [];
+        setPanel({
+          shape: String(result.shape ?? ""),
+          status: String(result.status ?? ""),
+          note: typeof result.note === "string" ? result.note : undefined,
+          members,
+          adjudication: result.adjudication && typeof result.adjudication === "object"
+            ? result.adjudication as PanelView["adjudication"]
+            : undefined
+        });
+        setReport(null);
+        onNotice?.("Each method is its own artifact. Adjudication stays unresolved.");
+        return;
+      }
+      setPanel(null);
       const result = await api.runInsightSynthesis({
         projectId,
         prompt: prompt.trim(),
@@ -231,6 +274,7 @@ export function InsightSurface({
     }
     setBreakthroughBusy(true);
     setReport(null);
+    setPanel(null);
     try {
       const result = await api.runBreakthroughMode({
         projectId,
@@ -455,7 +499,23 @@ export function InsightSurface({
         </aside>
 
         <main className="insight-results">
-          {!displayReport ? (
+          {panel && !displayReport && (
+            <section className="insight-panel-artifacts" aria-label="Thinking panel">
+              <div className="insight-meta">
+                <span className="mode-chip">panel · {panel.shape}</span>
+                <span>{panel.status}</span>
+                <span>adjudication {panel.adjudication?.status ?? "unresolved"} · verification {panel.adjudication?.verification ?? "not_run"}</span>
+              </div>
+              {panel.note && <p className="chat-hint">{panel.note}</p>}
+              {panel.members.map((member) => (
+                <article key={member.methodId} className="insight-card">
+                  <h3>{member.name || member.methodId} · {member.status}</h3>
+                  <MarkdownLite content={member.markdown || "_This angle did not produce a section._"} />
+                </article>
+              ))}
+            </section>
+          )}
+          {!displayReport && !panel ? (
             <div className="insight-empty">
               <Lightbulb size={56} />
               <h2>A proof-carrying research loop starts here</h2>
@@ -470,7 +530,7 @@ export function InsightSurface({
                 <li><strong>Verification envelope</strong> — evidence, falsification debt, rung, and independent-review status stay visible</li>
               </ul>
             </div>
-          ) : (
+          ) : displayReport ? (
             <>
               <div className="insight-meta">
                 <span className="mode-chip">{breakthrough ? "research candidate" : displayReport.mode}</span>
@@ -661,7 +721,7 @@ export function InsightSurface({
                 </div>
               </section>
             </>
-          )}
+          ) : null}
         </main>
       </div>
     </div>
