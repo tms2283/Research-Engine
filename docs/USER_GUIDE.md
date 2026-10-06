@@ -49,9 +49,8 @@ In the **Settings** surface, you can fine-tune how the Research Engine behaves f
 - **Depth Mode**: Choose the complexity of explanations (e.g., *Student, Expert, Socratic, Executive*).
 - **Autonomy Level**: Control how much the AI acts on its own (*Assistive, Guided, Autonomous, Full*).
 - **Egress Mode**: Safety controls for data privacy:
-  - `local_only`: No data leaves your machine (requires local models).
-  - `allow_configured_providers`: Sends data only to your trusted API keys.
-  - `unrestricted`: Allows the engine to use any available tool.
+  - `local_only`: No data leaves your machine (requires local models). This is the default.
+  - `allow_configured_providers`: Sends data only to configured providers, and only when that call is approved. Each call keeps a decision record.
 
 ### Import & Export
 - **Project Bundles**: Export your entire project (sources, notes, artifacts) as a single portable bundle for backup or sharing.

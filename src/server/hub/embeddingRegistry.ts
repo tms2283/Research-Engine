@@ -154,7 +154,7 @@ embeddingRegistry.register({
   dimensions: 32,
   embed: async (text) => ({
     embedding: simpleEmbedding(text),
-    model: "char-code-32d",
+    model: "heuristic",
     provider: "heuristic"
   })
 });

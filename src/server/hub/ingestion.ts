@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import * as cheerio from "cheerio";
@@ -133,14 +134,18 @@ export async function ingestSource(input: unknown): Promise<{ document: Document
   const title = parsed.title || titleFromText(content, "New Source");
   const wordCount = countWords(content);
   const qualityScore = calculateQualityScore(content);
-  const hash = metadata.ocrPayload
-    ? simpleHash(String(metadata.ocrPayload).slice(0, 4000))
-    : simpleHash(content);
+  const fingerprintText = metadata.ocrPayload
+    ? String(metadata.ocrPayload).slice(0, 4000)
+    : content;
+  const hash = simpleHash(fingerprintText);
+  const contentSha256 = `sha256:${createHash("sha256").update(Buffer.from(fingerprintText, "utf8")).digest("hex")}`;
   const canonicalUri = parsed.uri ? canonicalizeUri(parsed.uri) : null;
   const refreshSourceId = typeof metadata.refreshOf === "string" ? metadata.refreshOf : null;
   const refreshTarget = refreshSourceId ? getSource(refreshSourceId) : null;
   if (refreshTarget && refreshTarget.projectId !== parsed.projectId) throw new Error("Refresh source does not belong to this project");
   if (refreshTarget) metadata = { ...refreshTarget.metadata, ...metadata };
+  metadata.contentSha256 = contentSha256;
+  metadata.legacyFingerprint = "heuristic";
   const appraisal = appraiseSource({
     title,
     abstract: content,
@@ -235,8 +240,8 @@ export async function ingestSource(input: unknown): Promise<{ document: Document
   }
 
   db.prepare(`
-    insert into documents (id, project_id, source_id, title, kind, extraction_method, word_count, quality_score, raw_path, created_at)
-    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    insert into documents (id, project_id, source_id, title, kind, extraction_method, word_count, quality_score, raw_path, content_sha256, created_at)
+    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     docId,
     parsed.projectId,
@@ -247,6 +252,7 @@ export async function ingestSource(input: unknown): Promise<{ document: Document
     wordCount,
     qualityScore,
     rawPath,
+    contentSha256,
     timestamp
   );
 

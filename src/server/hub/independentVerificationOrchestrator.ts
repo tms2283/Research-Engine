@@ -276,7 +276,8 @@ export async function orchestrateIndependentVerification(
       capability.destinationHost,
       [...new Set(originalPassages.map((passage) => passage.source_id))],
       parsed.passageIds,
-      approximateBytesForPrompt([prompt])
+      approximateBytesForPrompt([prompt]),
+      control
     );
     if (!canUseProviderEgress(decision, control)) {
       return unavailable([providerEgressDenialReason(decision, control) ?? "verifier_egress_denied"]);

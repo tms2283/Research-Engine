@@ -40,6 +40,28 @@ export function resolveEgressControl(input?: EgressControl): ResolvedEgressContr
   };
 }
 
+function recordEgressDecision(
+  projectId: string,
+  providerId: string,
+  destinationHost: string,
+  byteCount: number,
+  decision: "allow" | "deny"
+): void {
+  const bytes = Number.isFinite(byteCount) && byteCount > 0 ? Math.floor(byteCount) : 0;
+  getDb().prepare(`
+    insert into egress_decisions (id, project_id, provider_id, destination_host, byte_count, decision, created_at)
+    values (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    id("egd"),
+    projectId,
+    providerId,
+    destinationHost || "",
+    bytes,
+    decision,
+    nowIso()
+  );
+}
+
 export function makeEgressDecision(
   project: Project,
   providerId: string,
@@ -47,23 +69,33 @@ export function makeEgressDecision(
   destinationHost: string,
   sourceIds: string[],
   passageIds: string[],
-  byteCount: number
+  byteCount: number,
+  control?: ResolvedEgressControl
 ): ProviderEgressDecision {
   const isEnabled = isProviderCapabilityEnabled(project.id, providerId, capabilityId);
-  
+
   if (!isEnabled) {
+    recordEgressDecision(project.id, providerId, destinationHost, byteCount, "deny");
     return { providerId, capabilityId, allowed: false, requiresApproval: true, reason: "Provider capability is disabled in settings" };
   }
 
-  if (project.egressMode === "local_only") {
-    return { providerId, capabilityId, allowed: false, requiresApproval: true, reason: "Project egress mode is set to local_only" };
-  }
+  const modeAllows = project.egressMode === "allow_configured_providers";
+  const approved = control?.approved === true;
+  const maySend = modeAllows && approved;
+  const reason = project.egressMode === "local_only"
+    ? "Project egress mode is set to local_only"
+    : modeAllows
+      ? undefined
+      : "Project egress mode does not allow provider calls";
+
+  recordEgressDecision(project.id, providerId, destinationHost, byteCount, maySend ? "allow" : "deny");
 
   return {
     providerId,
     capabilityId,
-    allowed: true,
-    requiresApproval: project.egressMode !== "unrestricted"
+    allowed: isEnabled && modeAllows,
+    requiresApproval: true,
+    reason
   };
 }
 
@@ -86,8 +118,8 @@ export function prepareTextForEgress(text: string, control: ResolvedEgressContro
 }
 
 export function canUseProjectExternalEgress(project: Project, control: ResolvedEgressControl): boolean {
-  if (project.egressMode === "local_only") return false;
-  return project.egressMode === "unrestricted" || control.approved;
+  if (project.egressMode !== "allow_configured_providers") return false;
+  return control.approved;
 }
 
 export function approximateBytesForPrompt(parts: string[]): number {

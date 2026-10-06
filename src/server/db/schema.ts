@@ -56,6 +56,7 @@ create table if not exists documents (
   word_count integer not null default 0,
   quality_score real not null default 1.0,
   raw_path text,
+  content_sha256 text,
   created_at text not null
 );
 
@@ -477,6 +478,18 @@ create table if not exists retrieval_configs (
   created_at text not null,
   updated_at text not null
 );
+
+create table if not exists egress_decisions (
+  id text primary key,
+  project_id text not null references projects(id) on delete cascade,
+  provider_id text not null,
+  destination_host text not null,
+  byte_count integer not null,
+  decision text not null check (decision in ('allow', 'deny')),
+  created_at text not null
+);
+
+create index if not exists idx_egress_decisions_project on egress_decisions(project_id, created_at);
 
 create table if not exists retrieval_audits (
   id text primary key,

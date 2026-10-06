@@ -619,6 +619,8 @@ These are implementation decisions, not permission to weaken intent:
 
 ## Evidence Update — 2026-07-14
 
+Historical record. The counts in this section are not the current suite.
+
 The first implementation gradient has been executed and verified:
 
 - exact Host/Origin boundary tests pass;
@@ -635,6 +637,12 @@ This evidence accepts the implemented Trust Kernel slice while preserving the DN
 ---
 
 ## Completion Dashboard
+
+### Current evidence — 2026-10-06
+
+July 18 / 248 tests, the 2026-07-14 note of 212 tests, and the conflicting 534-vs-546 counts are history. Post-change `npm test` passed **110 files / 552 tests**. The browser was not re-run.
+
+Season 1 closed the truth gaps on this tree: `unrestricted` is not a selectable egress mode, configured-provider calls record an allow or deny decision, the detector routes are unmounted, new documents store `sha256:` beside the legacy hash, and a project switch does not return another project's passage.
 
 This table intentionally starts conservative. Historical “complete” labels are not inherited without current acceptance evidence.
 

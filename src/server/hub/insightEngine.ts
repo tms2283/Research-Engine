@@ -369,7 +369,8 @@ export async function runInsightSynthesis(input: unknown): Promise<InsightReport
     "generativelanguage.googleapis.com",
     [...new Set(passages.map((passage) => passage.sourceId))],
     passages.map((passage) => passage.passageId),
-    approximateBytesForPrompt([prompt])
+    approximateBytesForPrompt([prompt]),
+    control
   );
   const allowed = canUseProviderEgress(decision, control);
   const reportId = id("ins");

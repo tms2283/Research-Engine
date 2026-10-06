@@ -65,7 +65,8 @@ export async function verifyDraft(input: unknown) {
     "generativelanguage.googleapis.com",
     [...new Set(passages.map((passage) => passage.sourceId))],
     passages.map((passage) => passage.passageId),
-    approximateBytesForPrompt([parsed.draft, ...passages.map((passage) => passage.content)])
+    approximateBytesForPrompt([parsed.draft, ...passages.map((passage) => passage.content)]),
+    control
   );
   const semanticVerificationAllowed = canUseProviderEgress(egressDecision, control);
   const semanticGrounding = semanticVerificationAllowed

@@ -163,7 +163,7 @@ describe("Auto Research Phase B", () => {
   });
 
   it("acquires real remote content, ingests it, and re-retrieves passage-backed findings", async () => {
-    handle.db.prepare("update projects set egress_mode = 'unrestricted' where id = ?").run(handle.projectId);
+    handle.db.prepare("update projects set egress_mode = 'allow_configured_providers' where id = ?").run(handle.projectId);
     vi.spyOn(citationSnowball, "snowballCitations").mockResolvedValue({ candidates: [], attempts: [], limitations: [] });
     vi.spyOn(sourceDiscovery, "discoverSources").mockImplementation(async (input: any) => input.sourceMode === "web" ? {
       results: [{ title: "Fetched evidence article", uri: "https://evidence.example/article", description: "ABSTRACT_SNIPPET_MUST_NOT_BE_INGESTED", kind: "web", trustLabel: "web_secondary", sourceId: "web-index", score: 0.9, dedupeKey: "candidate:fetched" }],

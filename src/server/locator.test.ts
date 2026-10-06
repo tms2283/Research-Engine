@@ -14,7 +14,7 @@ describe("locator service", () => {
 
   beforeEach(() => {
     handle = setupTestDb();
-    handle.db.prepare("update projects set egress_mode = 'unrestricted' where id = ?").run(handle.projectId);
+    handle.db.prepare("update projects set egress_mode = 'allow_configured_providers' where id = ?").run(handle.projectId);
     originalTavilyKey = providerEnv.tavilyApiKey;
   });
 
@@ -73,12 +73,12 @@ describe("locator service", () => {
 
     const response = await locateSources({
       projectId: handle.projectId,
+      egress: { approved: true, redaction: "mask_sensitive" },
       query: "registered biomedical study",
       mode: "academic",
       sourceMode: "academic",
       includeExternal: true,
-      includeLocal: false,
-      egress: { approved: true, redaction: "mask_sensitive" }
+      includeLocal: false
     });
 
     expect(response.results[0]).toMatchObject({
@@ -101,6 +101,7 @@ describe("locator service", () => {
 
     const response = await locateSources({
       projectId: handle.projectId,
+      egress: { approved: true, redaction: "mask_sensitive" },
       query: "device firmware archive",
       includeExternal: true,
       includeLocal: true
@@ -124,6 +125,7 @@ describe("locator service", () => {
 
     const response = await locateSources({
       projectId: handle.projectId,
+      egress: { approved: true, redaction: "mask_sensitive" },
       query: "heavy archive",
       includeExternal: true,
       includeLocal: false,
@@ -142,6 +144,7 @@ describe("locator service", () => {
 
     const response = await locateSources({
       projectId: handle.projectId,
+      egress: { approved: true, redaction: "mask_sensitive" },
       query: "recent vulnerabilities",
       includeExternal: true,
       authorizedScope: { domains: ["safe.test"] }
@@ -156,6 +159,7 @@ describe("locator service", () => {
   it("runs watchlist-delta class without reporting implementation gaps", async () => {
     const response = await locateSources({
       projectId: handle.projectId,
+      egress: { approved: true, redaction: "mask_sensitive" },
       query: "new results since yesterday",
       providerClasses: ["watchlist_delta"]
     });
@@ -175,6 +179,7 @@ describe("locator service", () => {
 
     const response = await locateSources({
       projectId: handle.projectId,
+      egress: { approved: true, redaction: "mask_sensitive" },
       query: "source code",
       includeLocal: false,
       providerClasses: ["web_search"]
@@ -187,6 +192,7 @@ describe("locator service", () => {
   it("keeps metadata-only classes in locator-only mode", async () => {
     const response = await locateSources({
       projectId: handle.projectId,
+      egress: { approved: true, redaction: "mask_sensitive" },
       query: "certificates",
       providerClasses: ["certificate_catalog"]
     });
@@ -200,6 +206,7 @@ describe("locator service", () => {
   it("forces manual review for manual-review sensitivity classes", async () => {
     const response = await locateSources({
       projectId: handle.projectId,
+      egress: { approved: true, redaction: "mask_sensitive" },
       query: "host metadata",
       providerClasses: ["public_host_metadata"]
     });
@@ -213,6 +220,7 @@ describe("locator service", () => {
   it("uses Wayback public metadata adapter for archive catalog class", async () => {
     const response = await locateSources({
       projectId: handle.projectId,
+      egress: { approved: true, redaction: "mask_sensitive" },
       query: "old page",
       providerClasses: ["archive_catalog"]
     });
@@ -223,6 +231,7 @@ describe("locator service", () => {
   it("uses crt.sh public metadata adapter for certificate catalog class", async () => {
     const response = await locateSources({
       projectId: handle.projectId,
+      egress: { approved: true, redaction: "mask_sensitive" },
       query: "certs",
       providerClasses: ["certificate_catalog"]
     });
@@ -233,6 +242,7 @@ describe("locator service", () => {
   it("requires authorized scope for infrastructure/exposure metadata classes", async () => {
     const response = await locateSources({
       projectId: handle.projectId,
+      egress: { approved: true, redaction: "mask_sensitive" },
       query: "infrastructure leak",
       providerClasses: ["exposure_metadata"],
       authorizedScope: { domains: [] }
@@ -247,6 +257,7 @@ describe("locator service", () => {
   it("returns non-clickable records for people/image-sensitive searches without consent flags", async () => {
     const response = await locateSources({
       projectId: handle.projectId,
+      egress: { approved: true, redaction: "mask_sensitive" },
       query: "find person profile by reverse image face match",
       mode: "general",
       intent: "asset_discovery",

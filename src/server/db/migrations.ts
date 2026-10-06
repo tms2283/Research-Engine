@@ -481,6 +481,28 @@ export const MIGRATIONS: Migration[] = [
         end;
       `);
     }
+  },
+  {
+    version: 14,
+    label: "egress-decisions-and-content-sha256",
+    up: (db) => {
+      const columns = db.prepare("pragma table_info(documents)").all() as Array<{ name: string }>;
+      if (!columns.some((column) => column.name === "content_sha256")) {
+        db.exec("alter table documents add column content_sha256 text");
+      }
+      db.exec(`
+        create table if not exists egress_decisions (
+          id text primary key,
+          project_id text not null references projects(id) on delete cascade,
+          provider_id text not null,
+          destination_host text not null,
+          byte_count integer not null,
+          decision text not null check (decision in ('allow', 'deny')),
+          created_at text not null
+        );
+        create index if not exists idx_egress_decisions_project on egress_decisions(project_id, created_at);
+      `);
+    }
   }
 ];
 

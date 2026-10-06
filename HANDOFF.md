@@ -6,7 +6,15 @@ Leave this section intact. It records the tree before Season 1 edits.
 
 Canonical code is `L:\AIS\schmoco-research-engine\v2`. The Instrument is already in the tree: the same next move for the person and the agent, and the search is never complete. The last suite was 109 files / 546 tests. The browser was not walked. HEAD was still `5b179d9` (2026-07-29) with August Claim/Concierge/epistemic work and the Instrument uncommitted. Season 1 items 1–6 were still open, including live `unrestricted` and the detector routes.
 
-**Last updated:** 2026-08-13
+## Current state — 2026-10-06
+
+Season 1 (truth) is in this tree. `unrestricted` is not a product egress mode. `local_only` stays the default. `allow_configured_providers` is the only mode that may send source text, and only to a configured provider when that call is approved. Each such call stores a decision row with provider, host, byte count, and allow or deny. A stored legacy `unrestricted` value does not grant egress. Detector routes are unmounted. New ingests store `sha256:` beside the legacy hash. Heuristic embeddings and the legacy fingerprint are labeled `heuristic`. Switching projects does not return the previous project's passages.
+
+Post-change `npm test`: **110 files / 552 tests**, exit 0, on 2026-10-06. The browser was not re-run.
+
+July 18 / 248 tests, and the conflicting 534-vs-546 counts, are history. The compact section above is the pre-work snapshot.
+
+**Last updated:** 2026-10-06
 
 **Workspace:** `L:\AIS\schmoco-research-engine\v2`  
 

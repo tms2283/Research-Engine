@@ -119,10 +119,8 @@ import {
   getRetrievalConfig,
   updateRetrievalConfig,
   listRetrievalAudits,
-  // AIS / extension high-quality tools (Define, Depth explain, Humanizer, Detector, vault)
   defineTerm,
-  humanizeText,
-  detectAiText,
+  rewriteForColleague,
   importProject,
   ingestSource,
   installPlugin,
@@ -511,12 +509,10 @@ apiRouter.get("/projects/:id/retrieval-config", (req, res) => asyncRoute(async (
 apiRouter.patch("/projects/:id/retrieval-config", (req, res) => asyncRoute(async () => ({ config: updateRetrievalConfig(req.params.id, req.body) }), res));
 apiRouter.get("/projects/:id/retrieval-audits", (req, res) => asyncRoute(async () => ({ audits: listRetrievalAudits(req.params.id) }), res));
 
-// AIS / Extension endpoints (Define, Depth Engine explain at levels, Humanizer, Detector, vault actions)
-// These power the "ais-*" context menus in the OmniDL extension for in-page research help.
+// Extension endpoints. Colleague register names its audience. Detector routes are not mounted.
 apiRouter.post("/define", (req, res) => asyncRoute(async () => defineTerm(req.body), res));
 apiRouter.post("/explain", (req, res) => asyncRoute(async () => explainSelection(req.body), res));
-apiRouter.post("/humanize", (req, res) => asyncRoute(async () => humanizeText(req.body), res));
-apiRouter.post("/detect", (req, res) => asyncRoute(async () => detectAiText(req.body), res));
+apiRouter.post("/colleague-register", (req, res) => asyncRoute(async () => rewriteForColleague(req.body), res));
 apiRouter.post("/vault/save-selection", (req, res) => asyncRoute(async () => saveSelectionToVault(req.body || {}), res));
 apiRouter.post("/vault/seed-bank", (req, res) => asyncRoute(async () => {
   const { topic, url } = req.body;
@@ -529,8 +525,7 @@ apiRouter.post("/pop/capture", (req, res) => asyncRoute(async () => captureFromP
 const aisRouter = Router();
 aisRouter.post("/define", (req, res) => asyncRoute(async () => defineTerm(req.body), res));
 aisRouter.post("/explain", (req, res) => asyncRoute(async () => explainSelection(req.body), res));
-aisRouter.post("/humanize", (req, res) => asyncRoute(async () => humanizeText(req.body), res));
-aisRouter.post("/detect", (req, res) => asyncRoute(async () => detectAiText(req.body), res));
+aisRouter.post("/colleague-register", (req, res) => asyncRoute(async () => rewriteForColleague(req.body), res));
 aisRouter.post("/vault/save-selection", (req, res) => asyncRoute(async () => saveSelectionToVault(req.body || {}), res));
 aisRouter.post("/pop/capture", (req, res) => asyncRoute(async () => captureFromPop(req.body || {}), res));
 aisRouter.post("/vault/seed-bank", (req, res) => asyncRoute(async () => {

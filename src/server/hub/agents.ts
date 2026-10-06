@@ -987,7 +987,8 @@ async function executeAgentRole(
       "generativelanguage.googleapis.com",
       passages.map(p => p.sourceId),
       passages.map(p => p.passageId),
-      approximateBytesForPrompt([prompt])
+      approximateBytesForPrompt([prompt]),
+      control
     );
 
     if (isProviderCapabilityEnabled(project.id, "gemini", "generation.gemini.artifact_builder.v1") && canUseProviderEgress(egress, control)) {

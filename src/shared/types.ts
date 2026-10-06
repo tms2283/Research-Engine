@@ -14,7 +14,7 @@ export type GraphNodeKind =
   | "workspace" | "project" | "source" | "document" | "section" | "passage" | "selection" | "note" | "concept" | "entity" | "claim" | "hypothesis" | "artifact" | "task";
 export type GraphEdgeKind =
   | "semantic_similarity" | "citation" | "contradiction" | "elaboration" | "prerequisite" | "example_of" | "appears_in" | "mentioned_with" | "created_from" | "supports" | "refutes" | "related";
-export type EgressMode = "local_only" | "allow_configured_providers" | "unrestricted";
+export type EgressMode = "local_only" | "allow_configured_providers";
 
 export interface Project {
   id: string;
@@ -56,6 +56,7 @@ export interface DocumentRecord {
   wordCount: number;
   qualityScore: number;
   rawPath: string | null;
+  contentSha256?: string | null;
   createdAt: string;
 }
 

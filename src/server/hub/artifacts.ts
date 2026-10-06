@@ -144,7 +144,8 @@ export async function generateArtifact(input: unknown) {
       "generativelanguage.googleapis.com",
       [...sourceIds],
       [...passageIds],
-      approximateBytesForPrompt([prompt])
+      approximateBytesForPrompt([prompt]),
+      control
     );
     const allowed = canUseProviderEgress(decision, control);
     const geminiContent = allowed

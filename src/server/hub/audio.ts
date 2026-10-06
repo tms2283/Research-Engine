@@ -44,7 +44,8 @@ Host B: ...`;
     "generativelanguage.googleapis.com",
     sourceIds,
     passageIds,
-    approximateBytesForPrompt([prompt])
+    approximateBytesForPrompt([prompt]),
+    control
   );
   const scriptAllowed = canUseProviderEgress(scriptDecision, control);
   const script = (scriptAllowed
@@ -64,7 +65,8 @@ Host B: ...`;
       "api.elevenlabs.io",
       sourceIds,
       passageIds,
-      approximateBytesForPrompt([script])
+      approximateBytesForPrompt([script]),
+      control
     );
     if (canUseProviderEgress(audioDecision, control)) {
       return maybeGenerateElevenLabsDialogue(

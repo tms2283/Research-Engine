@@ -10,6 +10,7 @@ import {
   ClaimRecord,
   DepthMode,
   DocumentRecord,
+  EgressMode,
   GraphEdge,
   GraphNode,
   MarkupRecord,
@@ -42,6 +43,10 @@ import {
 
 type Row = Record<string, unknown>;
 
+function storedEgressMode(value: unknown): EgressMode {
+  return value === "allow_configured_providers" ? "allow_configured_providers" : "local_only";
+}
+
 export function rowProject(row: Row): Project {
   const r = row as any;
   return {
@@ -51,7 +56,7 @@ export function rowProject(row: Row): Project {
     description: r.description ? String(r.description) : null,
     defaultDepth: String(r.default_depth) as DepthMode,
     autonomyLevel: String(r.autonomy_level) as AutonomyLevel,
-    egressMode: String(r.egress_mode || "local_only") as any,
+    egressMode: storedEgressMode(r.egress_mode),
     archived: Boolean(r.archived),
     archivedAt: r.archived_at ? String(r.archived_at) : null,
     createdAt: String(r.created_at),
@@ -90,6 +95,7 @@ export function rowDocument(row: Row): DocumentRecord {
     wordCount: Number(r.word_count || 0),
     qualityScore: Number(r.quality_score || 0),
     rawPath: r.raw_path ? String(r.raw_path) : null,
+    contentSha256: r.content_sha256 ? String(r.content_sha256) : null,
     createdAt: String(r.created_at)
   };
 }

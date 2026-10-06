@@ -31,11 +31,17 @@ export async function embedAndStorePassage(passageId: string, text: string) {
   return result;
 }
 
-export function embeddingProviderForProject(projectId: string, requestedProviderId?: string): string {
-  const providerId = requestedProviderId || embeddingRegistry.activeProvider.id;
+export function embeddingProviderForProject(
+  projectId: string,
+  requestedProviderId?: string,
+  approved = false
+): string {
+  const requested = requestedProviderId || embeddingRegistry.activeProvider.id;
+  if (!requested || requested === "heuristic") return "heuristic";
+  if (!approved) return "heuristic";
   const project = getProject(projectId);
-  if (providerId === "gemini" && project.egressMode !== "unrestricted") return "heuristic";
-  return providerId;
+  if (project.egressMode !== "allow_configured_providers") return "heuristic";
+  return requested;
 }
 
 export async function embedPassagesForProject(projectId: string, limit = 200) {

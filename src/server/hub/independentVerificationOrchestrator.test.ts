@@ -128,7 +128,7 @@ describe("server-orchestrated independent verification", () => {
   it("redacts both the exact Claim and evidence before approved cloud egress", async () => {
     const handle = setupTestDb();
     try {
-      handle.db.prepare("update projects set egress_mode = 'prompt' where id = ?")
+      handle.db.prepare("update projects set egress_mode = 'allow_configured_providers' where id = ?")
         .run(handle.projectId);
       const source = await ingestSource({
         projectId: handle.projectId,

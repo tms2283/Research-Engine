@@ -136,8 +136,7 @@ import {
   listProviderSettings as modListProviderSettings,
   upsertProviderSetting as modUpsertProviderSetting,
   defineTerm as modDefineTerm,
-  humanizeText as modHumanizeText,
-  detectAiText as modDetectAiText,
+  rewriteForColleague as modRewriteForColleague,
   listProjects as modListProjects,
   createProject as modCreateProject,
   updateProject as modUpdateProject,
@@ -648,8 +647,7 @@ export async function refreshSource(sourceId: string, input: unknown) {
 }
 
 export async function defineTerm(payload: any) { return modDefineTerm(payload); }
-export async function humanizeText(payload: any) { return modHumanizeText(payload); }
-export async function detectAiText(payload: any) { return modDetectAiText(payload); }
+export async function rewriteForColleague(payload: any) { return modRewriteForColleague(payload); }
 
 
 

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb, type TestDbHandle } from "../db/test-harness";
 import { getProject } from "./projects";
 import {
+  canUseProjectExternalEgress,
   canUseProviderEgress,
   makeEgressDecision,
   prepareTextForEgress,
@@ -41,15 +42,69 @@ describe("provider egress policy", () => {
     expect(isProviderCapabilityEnabled(handle.projectId, "gemini", "generation.unknown.v1")).toBe(false);
   });
 
-  it("requires approval for configured-provider mode but not unrestricted mode", () => {
+  it("requires approval for configured providers and denies a legacy unrestricted value", () => {
     handle = setupTestDb();
     handle.db.prepare("update projects set egress_mode = 'allow_configured_providers' where id = ?").run(handle.projectId);
-
-    expect(canUseProviderEgress(decision(), resolveEgressControl())).toBe(false);
-    expect(canUseProviderEgress(decision(), resolveEgressControl({ approved: true, redaction: "mask_sensitive" }))).toBe(true);
+    const project = getProject(handle.projectId);
+    const pending = makeEgressDecision(
+      project,
+      "gemini",
+      "generation.gemini.artifact_builder.v1",
+      "generativelanguage.googleapis.com",
+      [],
+      [],
+      80,
+      resolveEgressControl()
+    );
+    expect(canUseProviderEgress(pending, resolveEgressControl())).toBe(false);
+    const approved = makeEgressDecision(
+      project,
+      "gemini",
+      "generation.gemini.artifact_builder.v1",
+      "generativelanguage.googleapis.com",
+      [],
+      [],
+      80,
+      resolveEgressControl({ approved: true, redaction: "mask_sensitive" })
+    );
+    expect(canUseProviderEgress(approved, resolveEgressControl({ approved: true, redaction: "mask_sensitive" }))).toBe(true);
+    const allowRow = handle.db.prepare(
+      "select provider_id, destination_host, byte_count, decision from egress_decisions where decision = 'allow'"
+    ).get() as { provider_id: string; destination_host: string; byte_count: number; decision: string };
+    expect(allowRow).toEqual({
+      provider_id: "gemini",
+      destination_host: "generativelanguage.googleapis.com",
+      byte_count: 80,
+      decision: "allow"
+    });
 
     handle.db.prepare("update projects set egress_mode = 'unrestricted' where id = ?").run(handle.projectId);
-    expect(canUseProviderEgress(decision(), resolveEgressControl())).toBe(true);
+    const stored = handle.db.prepare("select egress_mode from projects where id = ?").get(handle.projectId) as { egress_mode: string };
+    expect(stored.egress_mode).toBe("unrestricted");
+    const mapped = getProject(handle.projectId);
+    expect(mapped.egressMode).toBe("local_only");
+    expect(canUseProjectExternalEgress(mapped, resolveEgressControl({ approved: true, redaction: "none" }))).toBe(false);
+    const legacy = { ...mapped, egressMode: "unrestricted" as typeof mapped.egressMode };
+    const legacyDecision = makeEgressDecision(
+      legacy,
+      "gemini",
+      "generation.gemini.artifact_builder.v1",
+      "generativelanguage.googleapis.com",
+      [],
+      [],
+      128,
+      resolveEgressControl({ approved: true, redaction: "none" })
+    );
+    expect(canUseProviderEgress(legacyDecision, resolveEgressControl({ approved: true, redaction: "none" }))).toBe(false);
+    const denyRow = handle.db.prepare(
+      "select provider_id, destination_host, byte_count, decision from egress_decisions where byte_count = 128"
+    ).get() as { provider_id: string; destination_host: string; byte_count: number; decision: string };
+    expect(denyRow).toEqual({
+      provider_id: "gemini",
+      destination_host: "generativelanguage.googleapis.com",
+      byte_count: 128,
+      decision: "deny"
+    });
   });
 
   it("masks common sensitive values before approved egress", () => {

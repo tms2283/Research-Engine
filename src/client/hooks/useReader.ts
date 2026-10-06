@@ -43,11 +43,8 @@ export function useReader() {
   }, [setBusy, setError]);
 
   const resolveActionEgress = useCallback(async (action: string): Promise<EgressControl> => {
-    if (!project || project.egressMode === "local_only") {
+    if (!project || project.egressMode !== "allow_configured_providers") {
       return { approved: false, redaction: "mask_sensitive" };
-    }
-    if (project.egressMode === "unrestricted") {
-      return { approved: true, redaction: "none" };
     }
     return new Promise((resolve) => {
       setEgressPrompt({

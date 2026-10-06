@@ -11,8 +11,7 @@ export function getPublicConfig(host: string) {
     extensionEndpoints: {
       define: `${apiBaseUrl}/api/ais/define`,
       explain: `${apiBaseUrl}/api/ais/explain`,
-      humanize: `${apiBaseUrl}/api/ais/humanize`,
-      detect: `${apiBaseUrl}/api/ais/detect`,
+      colleagueRegister: `${apiBaseUrl}/api/ais/colleague-register`,
       saveSelection: `${apiBaseUrl}/api/ais/vault/save-selection`
     }
   };

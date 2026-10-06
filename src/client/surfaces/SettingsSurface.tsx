@@ -8,6 +8,10 @@ import type { RetrievalAuditRecord } from "../../shared/types";
 import { useTheme } from "../hooks/useTheme";
 import type { ThemePreference } from "../utils/theme";
 
+function selectableEgressMode(value: string | undefined): EgressMode {
+  return value === "allow_configured_providers" ? "allow_configured_providers" : "local_only";
+}
+
 interface SettingsSurfaceProps {
   project: Project | null;
   onUpdate: (payload: Partial<Project> & { archived?: boolean }) => Promise<void>;
@@ -30,7 +34,7 @@ export function SettingsSurface({
   const [projectDescription, setProjectDescription] = useState(project?.description || "");
   const [defaultDepth, setDefaultDepth] = useState<DepthMode>(project?.defaultDepth || "student");
   const [autonomyLevel, setAutonomyLevel] = useState<AutonomyLevel>(project?.autonomyLevel || "guided");
-  const [egressMode, setEgressMode] = useState<EgressMode>(project?.egressMode || "local_only");
+  const [egressMode, setEgressMode] = useState<EgressMode>(selectableEgressMode(project?.egressMode));
 
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
   const [settings, setSettings] = useState<ProviderCapabilitySetting[]>([]);
@@ -66,7 +70,7 @@ export function SettingsSurface({
       setProjectDescription(project.description || "");
       setDefaultDepth(project.defaultDepth);
       setAutonomyLevel(project.autonomyLevel);
-      setEgressMode(project.egressMode);
+      setEgressMode(selectableEgressMode(project.egressMode));
     }
   }, [project]);
 
@@ -374,7 +378,6 @@ export function SettingsSurface({
               <select value={egressMode} onChange={(e) => setEgressMode(e.target.value as EgressMode)}>
                 <option value="local_only">Local Only (No provider calls)</option>
                 <option value="allow_configured_providers">Allow Configured Providers</option>
-                <option value="unrestricted">Unrestricted</option>
               </select>
               <p className="field-hint">Controls when and how data is sent to external LLMs and search engines.</p>
             </label>

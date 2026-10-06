@@ -73,8 +73,7 @@ export const artifactTypeSchema = z.enum([
 
 export const egressModeSchema = z.enum([
   "local_only",
-  "allow_configured_providers",
-  "unrestricted"
+  "allow_configured_providers"
 ]);
 
 export const egressControlSchema = z.object({
