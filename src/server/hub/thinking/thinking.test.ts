@@ -119,6 +119,31 @@ describe("breakthrough epistemic provenance", () => {
     expect(envelope.independentReview.status).toBe("not_run");
     expect(envelope.confidenceNote).toMatch(/not a truth probability/i);
   });
+
+  it("does not treat citation tokens as V1 evidence when the grounding score is 0", () => {
+    const envelope = buildBreakthroughEpistemicEnvelope({
+      methodRunId: "mrun_test",
+      createdAt: "2026-08-13T12:00:00.000Z",
+      methods: ["structural_gap_scan", "red_team"],
+      passages: [result("p1", "s1"), result("p2", "s2")],
+      structuralTargetCount: 1,
+      hypotheses: [{
+        statement: "A testable bridge",
+        supportingRefs: ["[S1]", "[S2]"],
+        contraryRefs: [],
+        falsificationTest: "The bridge fails on a held-out corpus.",
+        novelty: "surprising"
+      }],
+      graphMaterialization: "skipped",
+      externalEgressApproved: false,
+      groundingScore: 0
+    });
+
+    expect(envelope.primaryRung).toBe("V4");
+    expect(envelope.hypothesisAssessments[0]?.status).toBe("speculative");
+    expect(envelope.hypothesisAssessments[0]?.evidenceRefs).toEqual([]);
+    expect(envelope.verificationDebt.join(" ")).toMatch(/grounding score is 0/i);
+  });
 });
 
 describe("thinking methodRunLedger", () => {

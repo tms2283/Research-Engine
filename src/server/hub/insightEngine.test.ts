@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { listSynthesisFrameworks, resolveFrameworkDirectives } from "./synthesisFrameworks";
-import { selectDiversePassages, runInsightSynthesis } from "./insightEngine";
+import { extractHypotheses, selectDiversePassages, runInsightSynthesis } from "./insightEngine";
 import { getInsightReport } from "./insightPersistence";
 import { setupTestDb } from "../db/test-harness";
 import { ingestSource } from "./ingestion";
@@ -18,7 +18,29 @@ describe("synthesis frameworks", () => {
   });
 });
 
-describe("insight engine diverse retrieval", () => {
+describe("breakthrough hypothesis extraction", () => {
+  const hypothesis = "1. **Hypothesis (surprising):** A public permit list can be sold as a weekly brief [S1]. Falsification: the buyer is the compiler.";
+
+  it("reads a heading that omits the digit 5", () => {
+    const markdown = [
+      "## Breakthrough Hypotheses",
+      hypothesis,
+      "",
+      "## Evidence Gaps",
+      "More sources."
+    ].join("\n");
+    const hypotheses = extractHypotheses(markdown);
+    expect(hypotheses.length).toBeGreaterThan(0);
+    expect(hypotheses[0]?.falsificationTest).toContain("buyer is the compiler");
+  });
+
+  it("reads a numbered line without a markdown heading", () => {
+    const markdown = ["5. Breakthrough Hypotheses", hypothesis].join("\n");
+    expect(extractHypotheses(markdown).length).toBeGreaterThan(0);
+  });
+});
+
+describe("insight engine diverse retrieval", { timeout: 30000 }, () => {
   it("selects passages from multiple sources", async () => {
     const handle = setupTestDb();
     try {

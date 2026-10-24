@@ -165,11 +165,25 @@ export function buildBreakthroughEpistemicEnvelope(input: {
   graphMaterialization: GraphMaterializationStatus;
   externalEgressApproved: boolean;
   redaction?: "none" | "mask_sensitive";
+  /** When 0, citation tokens are not treated as evidence. Omitted keeps the prior rule. */
+  groundingScore?: number;
 }): BreakthroughEpistemicEnvelope {
+  const ungrounded = input.groundingScore === 0;
   const hypothesisAssessments = input.hypotheses.map((hypothesis, index): HypothesisAssessment => {
     const evidenceRefs = validEvidenceRefs(hypothesis.supportingRefs, input.passages.length);
-    const hasEvidence = evidenceRefs.length > 0;
+    const hasEvidence = evidenceRefs.length > 0 && !ungrounded;
     const hasFalsificationTest = Boolean(hypothesis.falsificationTest?.trim());
+
+    if (ungrounded && evidenceRefs.length > 0 && hasFalsificationTest) {
+      return {
+        index,
+        rung: "V4",
+        status: "speculative",
+        rationale: "A citation token and a falsifier were extracted, but the report grounding score is 0, so the citation is not evidence.",
+        evidenceRefs: [],
+        hasFalsificationTest
+      };
+    }
 
     if (hasEvidence && hasFalsificationTest) {
       return {
@@ -216,7 +230,8 @@ export function buildBreakthroughEpistemicEnvelope(input: {
     ...(falsifiableHypotheses < hypothesisCount
       ? [`${hypothesisCount - falsifiableHypotheses} hypothesis${hypothesisCount - falsifiableHypotheses === 1 ? "" : "es"} lack an extracted falsification test.`]
       : []),
-    "Independent replication has not been run; the adversarial pass is part of the same protocol."
+    "Independent replication has not been run; the adversarial pass is part of the same protocol.",
+    ...(ungrounded ? ["Report grounding score is 0; citation tokens were not treated as evidence."] : [])
   ];
 
   return {
@@ -449,7 +464,8 @@ export async function runBreakthroughMode(input: unknown): Promise<{
     hypotheses: creativePass.report.hypotheses,
     graphMaterialization,
     externalEgressApproved: parsed.egress?.approved === true,
-    redaction: parsed.egress?.redaction
+    redaction: parsed.egress?.redaction,
+    groundingScore
   });
 
   const falsification = creativePass.report.hypotheses
