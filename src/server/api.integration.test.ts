@@ -176,12 +176,17 @@ describe("api integration", () => {
       });
       expect(ingest.status).toBe(200);
 
-      const ask = await requestJson<{ answer: string }>(api.baseUrl, "POST", `/api/projects/${handle.projectId}/ask`, {
+      const ask = await requestJson<{
+        answer: string;
+        webResearch?: { status: string; querySubmitted: string; results: Array<{ url: string | null }> };
+      }>(api.baseUrl, "POST", `/api/projects/${handle.projectId}/ask`, {
         question: "What is the content?",
         sourceIds: [ingest.body.source.id]
       });
       // We expect a mock response or failure due to missing LLM, but route should exist.
       expect(ask.status).toBe(200);
+      expect(ask.body.webResearch?.status).toMatch(/sources_found|no_online_sources|unavailable/);
+      expect(ask.body.webResearch?.querySubmitted).toContain("What is the content?");
     } finally {
       providerEnv.tavilyApiKey = originalTavily;
     }

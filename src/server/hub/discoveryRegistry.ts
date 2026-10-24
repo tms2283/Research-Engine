@@ -46,6 +46,7 @@ export class DiscoveryRegistry {
     const diagnostics: DiscoveryProviderDiagnostic[] = [];
 
     const activeProviders = Array.from(this.providers.values()).filter((p) => {
+      if (options.providerIds?.length && !options.providerIds.includes(p.id)) return false;
       if (ACADEMIC_AGGREGATE_ALIASES.has(p.id)) return false;
       if (mode === "academic") return ACADEMIC_PROVIDER_IDS.has(p.id);
       if (mode === "web") return !ACADEMIC_PROVIDER_IDS.has(p.id);

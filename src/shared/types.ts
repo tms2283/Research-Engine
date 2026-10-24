@@ -821,10 +821,14 @@ export interface ConciergeTurn {
   refusal?: { reason: string; suggestions: string[] };
   grounding: GroundingReport | null;
   provider: string;
+  /** Concrete model chosen by automatic routing, when one produced the answer. */
+  model?: string;
   steps: ConciergeStep[];
   coverage: CoverageReport;
   descend: ConciergeDescend[];
   related?: SearchResult[];
+  /** Question-only public discovery. Never contains passages from the local project. */
+  webResearch?: ConciergeWebResearch;
   outline?: AutoResearchOutline;
   outlineCoverage?: Record<string, number>;
   insightReportId?: string;
@@ -837,6 +841,34 @@ export interface ConciergeTurn {
     nodesAdded: number;
   };
   createdAt: string;
+}
+
+export interface ConciergeWebResearch {
+  status: "sources_found" | "no_online_sources" | "unavailable";
+  searchedAt: string;
+  querySubmitted: string;
+  results: Array<{
+    title: string;
+    url: string | null;
+    snippet: string;
+    trustLabel: TrustLabel;
+    source: string;
+    score: number;
+    publishedAt: string | null;
+  }>;
+  /** Synthesized from public results only; never from project passages. */
+  synthesis?: {
+    text: string;
+    provider: string;
+    model: string;
+    grounding: GroundingReport;
+  };
+  /** Compares private project passages to public web evidence using local inference only. */
+  localComparison?: {
+    status: "proposal" | "unavailable";
+    model?: string;
+    text?: string;
+  };
 }
 
 export interface QualitySourceCatalogPayload {

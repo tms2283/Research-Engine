@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   Inbox,
@@ -11,9 +11,10 @@ import {
   Upload
 } from "lucide-react";
 import { api } from "../api";
-import type { NoteRecord, ProjectSnapshot, SearchResult } from "../../shared/types";
+import type { ConciergeWebResearch, NoteRecord, ProjectSnapshot, SearchResult } from "../../shared/types";
 import { MarkdownLite } from "../components/MarkdownLite";
 import { GroundingPanel } from "../components/GroundingPanel";
+import { WebResearchPanel } from "../components/WebResearchPanel";
 import { LegalDisclaimer } from "../components/LegalDisclaimer";
 import { readFileForIngest } from "../utils/appUtils";
 import { isPopInboxProject } from "../utils/projectLabels";
@@ -69,7 +70,9 @@ export default function NotebookSurface({
   onNotice
 }: NotebookSurfaceProps) {
   const [question, setQuestion] = useState("");
+  const [draftReady, setDraftReady] = useState(false);
   const [answer, setAnswer] = useState("");
+  const [webResearch, setWebResearch] = useState<ConciergeWebResearch | null>(null);
   const [grounding, setGrounding] = useState<{ score?: number; citationCount?: number; warnings?: string[] } | null>(null);
   const [relatedPassages, setRelatedPassages] = useState<SearchResult[]>([]);
   const [auditId, setAuditId] = useState<string | null>(null);
@@ -78,6 +81,19 @@ export default function NotebookSurface({
   const [packetBusy, setPacketBusy] = useState(false);
   const [quickUrl, setQuickUrl] = useState("");
   const [sourceWindow, setSourceWindow] = useState(80);
+
+  useEffect(() => {
+    setDraftReady(false);
+    setQuestion(sessionStorage.getItem(`notebookDraft:${projectId}`) || "");
+    setDraftReady(true);
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!draftReady || !projectId) return;
+    const key = `notebookDraft:${projectId}`;
+    if (question.trim()) sessionStorage.setItem(key, question);
+    else sessionStorage.removeItem(key);
+  }, [draftReady, projectId, question]);
 
   const sources = snapshot?.sources ?? [];
   const visibleSources = sources.slice(0, sourceWindow);
@@ -95,10 +111,6 @@ export default function NotebookSurface({
 
   async function askProject() {
     if (!question.trim()) return;
-    if (!hasSources) {
-      onError?.("Add a local text or markdown file before asking. Search and provider calls stay off until you approve them.");
-      return;
-    }
     setBusy(true);
     setWhyAudit(null);
     try {
@@ -108,6 +120,7 @@ export default function NotebookSurface({
         sourceIds: scopedCount > 0 ? sourceIds : undefined
       });
       setAnswer(result.answer);
+      setWebResearch(result.webResearch ?? null);
       setAuditId(result.auditId ?? null);
       setRelatedPassages(result.related ?? []);
       setGrounding({
@@ -115,7 +128,7 @@ export default function NotebookSurface({
         citationCount: result.grounding?.citations?.length ?? result.grounding?.totalCitations ?? 0,
         warnings: result.grounding?.warnings ?? []
       });
-      onNotice?.("Answer ready");
+      onNotice?.("Answer and current web check ready");
     } catch (caught) {
       onError?.(caught instanceof Error ? caught.message : "Could not get an answer");
     } finally {
@@ -237,13 +250,13 @@ export default function NotebookSurface({
             <strong>Start from a file on this machine</strong>
             <ol>
               <li>Upload a text or markdown file below. That ingest stays local.</li>
-              <li>Ask a question the file can answer. If it cannot, the desk says it is not in the sources.</li>
+              <li>Ask any question. Current public sources are searched, and the answer shows whether your project has matching evidence.</li>
               <li>Open why-this-answer, the source card, and export one packet.</li>
             </ol>
             <p className="chat-hint">{FIRST_RUN_CONTRACT}</p>
             <p className="chat-hint">{GUIDED_CONTRACT}</p>
             <p className="chat-hint">
-              Search and a pasted URL send work outside the project only after <button type="button" className="link-button" onClick={onGoToSearch}>Search</button> is approved.
+              Question-only public search runs automatically. Private passages stay within project egress controls; use <button type="button" className="link-button" onClick={onGoToSearch}>Search</button> to browse and add sources to this project.
             </p>
           </div>
         </div>
@@ -293,9 +306,11 @@ export default function NotebookSurface({
             <span>Ask your sources</span>
           </div>
           <p className="chat-hint">
-            {scopedCount > 0
+            {!hasSources
+              ? "No project sources yet. Current public search still runs for each question."
+              : scopedCount > 0
               ? `Answering from ${scopedCount} selected source${scopedCount === 1 ? "" : "s"}.`
-              : "All project sources will be used."}
+              : "All project sources and current public search will be checked."}
           </p>
           <textarea
             value={question}
@@ -303,6 +318,12 @@ export default function NotebookSurface({
             placeholder="What does the evidence say about…?"
             rows={3}
             aria-label="Research question"
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void askProject();
+              }
+            }}
           />
           <button
             className="primary-button"
@@ -315,6 +336,7 @@ export default function NotebookSurface({
           <LegalDisclaimer />
           {answer && (
             <div className="chat-answer">
+              <WebResearchPanel research={webResearch} />
               {grounding && (
                 <GroundingPanel
                   compact

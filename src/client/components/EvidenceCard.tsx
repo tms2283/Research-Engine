@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Compass, XCircl
 import { ConciergeTurn, ConciergeStep, CoverageTier } from "../../shared/types";
 import { CitationMarkdown } from "./CitationMarkdown";
 import { GroundingPanel } from "./GroundingPanel";
+import { WebResearchPanel } from "./WebResearchPanel";
 
 interface EvidenceCardProps {
   turn: ConciergeTurn;
@@ -62,9 +63,11 @@ export function EvidenceCard({ turn, onDescend, onCitationClick, onEscalate }: E
         />
       )}
 
+      <WebResearchPanel research={turn.webResearch} />
+
       <div className="evidence-trust-strip">
         <span className="evidence-provider" title="Cognition provider used for this turn">
-          provider: {turn.provider}
+          model: {turn.model || turn.provider}
         </span>
         {turn.related && <span>{turn.related.length} passage{turn.related.length === 1 ? "" : "s"}</span>}
       </div>

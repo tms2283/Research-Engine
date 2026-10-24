@@ -5,6 +5,8 @@ import { embeddingRegistry } from "./hub/embeddingRegistry";
 import { nowIso } from "./db/index";
 import { createResearchLine, getResearchLine } from "./hub/researchLines";
 import { createEpistemicObject, getEpistemicObjectTimeline } from "./hub/epistemicObjects";
+import { discoveryRegistry } from "./hub/discoveryRegistry";
+import { cognitionRegistry } from "./hub/cognition";
 
 describe("classifyConciergeIntent", () => {
   it("classifies navigation requests with a surface noun", () => {
@@ -40,6 +42,16 @@ describe("orchestrateConcierge", () => {
 
   beforeEach(() => {
     handle = setupTestDb();
+    vi.spyOn(discoveryRegistry, "discover").mockResolvedValue({
+      results: [],
+      diagnostics: {
+        providers: [{ sourceId: "brave", sourceName: "Brave Search", status: "empty", resultCount: 0 }],
+        coverageGaps: [],
+        redundantRecordCount: 0,
+        uniqueProviderCount: 0,
+        selectedProviderCount: 1
+      }
+    });
     vi.spyOn(embeddingRegistry, "embed").mockResolvedValue({
       embedding: new Array(32).fill(0),
       model: "test-model",
@@ -75,6 +87,28 @@ describe("orchestrateConcierge", () => {
     });
   }
 
+  function stubPublicWebResult() {
+    vi.spyOn(discoveryRegistry, "discover").mockResolvedValue({
+      results: [{
+        title: "Current public research",
+        uri: "https://example.org/research",
+        description: "A current public source about the requested topic.",
+        kind: "web",
+        trustLabel: "primary_source",
+        sourceId: "brave",
+        sourceName: "Brave Search",
+        score: 0.9
+      }],
+      diagnostics: {
+        providers: [{ sourceId: "brave", sourceName: "Brave Search", status: "succeeded", resultCount: 1 }],
+        coverageGaps: [],
+        redundantRecordCount: 0,
+        uniqueProviderCount: 1,
+        selectedProviderCount: 1
+      }
+    });
+  }
+
   it("returns a navigate turn with a descend chip and no generated text", async () => {
     const turn = await orchestrateConcierge({
       projectId: handle.projectId,
@@ -97,9 +131,63 @@ describe("orchestrateConcierge", () => {
     expect(turn.refusal?.reason).toContain("couldn't ground");
     expect(turn.refusal?.suggestions.length).toBeGreaterThan(0);
     expect(turn.escalation?.topic).toBe("Tell me about dark matter halos");
+    expect(turn.webResearch?.status).toBe("no_online_sources");
+    expect(turn.coverage.tiers.find((tier) => tier.name === "web")?.searched).toBe(true);
     const local = turn.coverage.tiers.find((tier) => tier.name === "local");
     expect(local?.searched).toBe(true);
     expect(local?.hits).toBe(0);
+  });
+
+  it("keeps a public web answer separate when the project has no matching evidence", async () => {
+    stubPublicWebResult();
+    const complete = vi.spyOn(cognitionRegistry, "complete").mockResolvedValue({
+      text: "The current public source reports a new finding [W1].",
+      provider: "test-provider",
+      model: "test-model"
+    });
+
+    const turn = await orchestrateConcierge({
+      projectId: handle.projectId,
+      input: "What is the current research?"
+    });
+
+    expect(turn.refusal?.reason).toContain("project sources");
+    expect(turn.answerMarkdown).toBeNull();
+    expect(turn.webResearch?.synthesis?.text).toContain("[W1]");
+    expect(turn.webResearch?.synthesis?.grounding.warnings).toContain("public_search_snippets_not_independently_verified");
+    const publicSynthesisCall = complete.mock.calls.find(([prompt]) => prompt.includes("Public search results:"));
+    expect(publicSynthesisCall?.[2]).toMatchObject({ allowed: true, remoteAllowed: true });
+  });
+
+  it("compares private project passages with current web evidence only through the local provider", async () => {
+    const privatePassage = "PRIVATE_TEST_DETAIL: tardigrades tolerate desiccation through cryptobiosis.";
+    seedPassages([privatePassage]);
+    stubPublicWebResult();
+    const complete = vi.spyOn(cognitionRegistry, "complete").mockImplementation(async (prompt) => {
+      if (prompt.includes("Reply with exactly one token")) {
+        return { text: "SUPPORTED", provider: "test-provider", model: "test-model" };
+      }
+      if (prompt.includes("Public search results:")) {
+        return { text: "The public result discusses current tardigrade research [W1].", provider: "test-provider", model: "test-model" };
+      }
+      return { text: "Tardigrades tolerate desiccation through cryptobiosis [S1].", provider: "test-provider", model: "test-model" };
+    });
+    const completeLocal = vi.spyOn(cognitionRegistry, "completeLocal").mockImplementation(async (prompt) => {
+      expect(prompt).toContain(privatePassage);
+      expect(prompt).toContain("Current public search results:");
+      return { text: "The project passage agrees with the current search result [P1] [W1].", provider: "ollama", model: "local-test" };
+    });
+
+    const turn = await orchestrateConcierge({
+      projectId: handle.projectId,
+      input: "Tell me about tardigrade cryptobiosis"
+    });
+
+    const callsContainingPrivateEvidence = complete.mock.calls.filter(([prompt]) => prompt.includes(privatePassage));
+    expect(callsContainingPrivateEvidence.length).toBeGreaterThan(0);
+    expect(callsContainingPrivateEvidence.every(([, , authorization]) => authorization?.remoteAllowed !== true)).toBe(true);
+    expect(turn.webResearch?.localComparison).toMatchObject({ status: "proposal", model: "local-test" });
+    expect(completeLocal).toHaveBeenCalledTimes(1);
   });
 
   it("answers explain with grounded evidence, coverage, and descend chips", async () => {
@@ -193,6 +281,8 @@ describe("orchestrateConcierge", () => {
     expect(turn.outline?.nodes.length).toBeGreaterThan(0);
     expect(turn.descend.some((chip) => chip.surface === "auto-research")).toBe(true);
     expect(turn.steps.some((step) => step.kind === "research" && step.status === "ok")).toBe(true);
+    expect(turn.webResearch?.querySubmitted).toBe("perovskite solar cell stability");
+    expect(turn.coverage.tiers.find((tier) => tier.name === "web")?.searched).toBe(true);
   });
 
   it("refuses compare when the project has no evidence", async () => {
