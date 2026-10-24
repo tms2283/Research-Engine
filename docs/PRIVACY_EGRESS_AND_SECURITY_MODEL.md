@@ -82,3 +82,13 @@ Settings should eventually show:
 - New remote fetch and provider features require policy gates.
 - Security implementation can proceed from this model without another top-model pass.
 - Escalate only if a provider requires ambiguous data handling, OAuth/account scopes, crawler terms interpretation, or cross-app secret storage.
+
+## Amendment — 2026-10-24 (owner decision)
+
+This amendment narrows the `local_only` definition above for two named paths. Everything else in this document stands.
+
+1. **Web question research** (`src/server/hub/questionResearch.ts`) may send the *sanitized question text only* to the configured web-search provider in `local_only` projects. It must never send source text, passages, documents, or project notes.
+2. **Subscription desk** (`POST /api/projects/:id/room/ask` → `askSubscription`) may send the typed question to an external CLI in any project only after the explicit per-click approval (`approved: true`), and must record an egress decision row.
+3. **No other path** may send source text or user content off the machine in a `local_only` project.
+
+Known non-compliant path as of 2026-10-24: `src/server/hub/concierge.ts:507-511` calls `callCognition` with `remoteAllowed: true` hard-coded, sending the question and web results to a remote model without the project's egress decision or a click. It must use the project's egress decision. Open item; not fixed in this commit series.

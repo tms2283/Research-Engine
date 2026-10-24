@@ -1,5 +1,33 @@
 # Research Workbench v2 — HANDOFF
 
+## 2026-10-19 — web-first Q&A and local learned state
+
+“Local” means the graph, source library, continuity book, and inference run on this PC; factual questions still get a sanitized, question-only public web/academic search by default. Scholar’s `/projects/:id/ask` and Concierge now share that path. Notebook and Concierge show the search status, source links, snippet-based summary when the project has no matching evidence, and an on-device comparison when relevant private passages exist. Search-result discovery/ingestion and sending private passages to external models remain governed by project egress controls.
+
+The intended agent source of truth is the local learned-state graph/database. Scholar’s graph/source records and Mirror’s continuity book have not yet been unified, and continuous learning from interests/behavior is still open; these are tracked in Mirror Runtime `TODO.md` and `docs/ADR-012-scholar-runtime-integration.md`. Mind now has a loopback-only project-scoped adapter and dashboard selector. It retrieves a selected Scholar project answer plus current web evidence, denies cloud egress for private passages, and does not auto-admit replies to its continuity book. `npm run package` passed. Focused Scholar tests passed (34/34); Mirror Runtime Python tests passed (83/83) with internet search redirected to a closed loopback port so the suite made no external search calls. Scholar and Mind health checks passed; Mind lists six active Scholar projects, and no project is selected by default. The question-only web endpoint returned 8 results from 4 successful providers in its earlier smoke check. The Scholar app database was backed up to `.rcc-backups/pre-refresh-20261019-193924.sqlite` before restarting its server. No changes were committed. See `X:\PROJECTS\Paradigm\mirror_runtime\docs\SESSION-HANDOFF-2026-10-19.md` for the full cross-project handoff and remaining work.
+
+## 2026-10-15 — GOAT blueprint
+
+The operating standard for this product is `docs/GOAT-SCHOLAR.md`. It governs the researcher, the builder, and any agent changing this tree. The loop and the refusal rules outrank new surface area. No app code changed in that pass.
+
+## 2026-10-15 — Concierge asks first
+
+Concierge now puts the question next to the suggestions. A suggestion asks immediately. Research line, claim, depth, and compare framework sit under Tune this question. Claim week stays closed until opened. An unsent Concierge question and an unsent Notebook question survive a refresh for that project. Enter asks. The top bar shows the full name Research Workbench 2.0, and More, Settings, and the project menu still fit at 1280. Checked in a headless browser at 1280×800 and 390×844 against `http://127.0.0.1:8787`: Try demo, draft restore, Show me the graph, Notebook draft restore, no sideways overflow. Egress was not changed. `npx tsc --noEmit` and `npx vite build` exited 0. The server on 8787 was left running and is serving the new `dist/web`.
+
+## 2026-10-15 — user-skill observation, no app changes
+
+The `/user` skill was upgraded and run against `http://127.0.0.1:8787`. Observation session: `harness/notes/sessions/research-workbench-v2__20261015_214303`. Critical 0, high 0. Two mediums were set aside in `proposals.md` (Concierge was already the open section; a background project-list refresh failed once while the demo stayed on screen). Approvals are unchecked. Do not implement them unless a later edit marks Approve or Modify. Egress on every project is still `local_only`. The Oreo sample projects are still there. The live server on port 8787 was left running.
+
+## 2026-10-15 — first-run path
+
+The four user-review items from `harness/notes/sessions/research-workbench-v2__20261015_205039` are in the canonical tree and in `dist/web`. An empty local-only project opens on Search with add-a-link and choose-file, and does not offer a search of an empty library. Web search stays off until Settings allows it. All projects returns to Your Projects without clearing Continue. Settings is a labeled top-bar button. The question box no longer takes focus on open, so the first Tab stop is Skip to main content. Checked in Edge at 1280×800 against `http://127.0.0.1:8787`: empty Oreo project, header fit, Settings click, demo Notebook answer still cited. Egress stayed `local_only`. The two Oreo sample projects were left in place.
+
+## 2026-10-15 — desktop launch restored
+
+The Desktop shortcut `Research Workbench` was opening `X:\PROJECTS\ResearchEngine\v2-fork\dist-desktop\...\Research Workbench.exe` with leftover arguments for a missing script at `L:\Website\DATABASE\schmoco-research-engine\v2\scripts\launcher.ps1`. The packaged exe logs `spawn ... Research Workbench.exe ENOENT` and tries to run `resources\app.asar\dist\server.cjs`. That file is not in the package (`server.cjs` is at the asar root; `dist` contains only `desktop-launcher.exe`), and nothing was listening on 8787 or 5177.
+
+The shortcut now runs `L:\AIS\schmoco-research-engine\v2\scripts\launcher.ps1`. That starts `dist\server.cjs` with the absolute Node path when port 8787 is closed, writes `output\server.err.log` on failure, and opens Edge. Verified the same day: `http://127.0.0.1:8787/` renders, the demo project Notebook ask returns a cited local-fallback answer, and Search, Insights, and Auto Research render with no page errors. A named model does not run while the project egress mode is `local_only`.
+
 ## Compact resume — pre-work snapshot (2026-10-06)
 
 Leave this section intact. It records the tree before Season 1 edits.
@@ -18,7 +46,20 @@ Utilization hour and Claim week, same day: an unanswered question returns `not_i
 
 July 18 / 248 tests, and the conflicting 534-vs-546 counts, are history. The compact section above is the pre-work snapshot.
 
-**Last updated:** 2026-10-06
+## 2026-10-10 — file resume for another session
+
+A research packet still lives in SQLite. A different model cannot resume that packet without the app. `src/server/hub/sessionResume.ts` writes a numbered markdown note under `sessions/<date>-<handle>/reasoning/`, copies the newest note to `sessions/LATEST.md`, and appends `sessions/INDEX.md`. It does not open the database and it does not call a provider.
+
+```text
+npx tsx scripts/write-session-resume.ts --root <folder> --note <note.json>
+npx tsx scripts/write-session-resume.ts --root <folder> --read
+```
+
+`note.json` requires `handle`, `title`, `decided`, `evidence`, `openQuestion`, `notDone`, and `nextAct`. The numbered file is the record. `LATEST.md` is only a copy.
+
+`npx vitest run src/server/hub/sessionResume.test.ts`: 1 file / 4 tests, exit 0, on 2026-10-10. The four already-dirty files (`insightEngine.ts`, `insightEngine.test.ts`, `thinking/breakthroughComposer.ts`, `thinking/thinking.test.ts`) were not edited.
+
+**Last updated:** 2026-10-06 for the hour and Claim week. Session-resume note added 2026-10-10.
 
 **Workspace:** `L:\AIS\schmoco-research-engine\v2`  
 
