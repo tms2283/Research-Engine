@@ -59,7 +59,8 @@ import type {
   PluginInstallRecord,
   RetrievalConfig,
   RetrievalAuditRecord,
-  ConciergeTurn
+  ConciergeTurn,
+  ConciergeWebResearch
 } from "../shared/types";
 import type { InstrumentReading } from "../shared/instrument";
 
@@ -486,6 +487,21 @@ export const api = {
     request<{ line: { id: string; epistemicObjectId?: string | null } }>(`/research-lines/${lineId}`, { method: "PATCH", ...jsonBody(payload) }),
   addResearchLineNode: (lineId: string, payload: { kind: string; content: string; status?: string; clientOpId?: string }) =>
     request<{ node: { id: string }; created: boolean }>(`/research-lines/${lineId}/nodes`, { method: "POST", ...jsonBody(payload) }),
+  askSubscription: (payload: {
+    projectId: string;
+    lineId: string;
+    author?: string;
+    voice: "grok" | "claude" | "cursor";
+    question: string;
+    approved: true;
+  }) => request<{
+    voice: "grok" | "claude" | "cursor";
+    lineId: string;
+    leftMachine: boolean;
+    reused: boolean;
+    question: { id: string; author: string; method: string; claim: string; lineId: string | null };
+    reply: { id: string; author: string; method: string; claim: string; body: string; lineId: string | null };
+  }>(`/projects/${payload.projectId}/room/ask`, { method: "POST", ...jsonBody(payload) }),
   pinResearchLine: (lineId: string, payload: { refKind: string; refId: string; clientOpId?: string; pinnedBy?: string }) =>
     request<{ pin: { id: string; anchorHealth: string }; created: boolean }>(`/research-lines/${lineId}/pins`, { method: "POST", ...jsonBody(payload) }),
   listEpistemicObjects: (projectId: string) =>
@@ -547,7 +563,7 @@ export const api = {
     ),
   agentOpenApi: () => request<Record<string, unknown>>("/agent/openapi.json"),
   chatSources: (payload: any) =>
-    request<{ answer: string; grounding: any; messageId?: string; auditId?: string; related?: SearchResult[] }>(`/projects/${payload.projectId}/ask`, { method: "POST", ...jsonBody(payload) }),
+    request<{ answer: string; grounding: any; messageId?: string; auditId?: string; related?: SearchResult[]; webResearch?: ConciergeWebResearch }>(`/projects/${payload.projectId}/ask`, { method: "POST", ...jsonBody(payload) }),
   exportPacket: (payload: { projectId: string; question: string; answer: string; auditId?: string | null; passageIds?: string[] }) =>
     request<{ artifactId: string; markdown: string }>(`/projects/${payload.projectId}/packet`, { method: "POST", ...jsonBody(payload) }),
   mintClaim: (payload: { projectId: string; title: string; thesisText: string; methodRunId?: string; falsifiers?: string[] }) =>

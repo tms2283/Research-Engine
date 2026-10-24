@@ -8,7 +8,7 @@ describe("schema migrations", () => {
     const db = new Database(":memory:");
     const result = runMigrations(db);
 
-    expect(result.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    expect(result.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
     expect(result.current).toBe(CURRENT_SCHEMA_VERSION);
     expect(getSchemaVersion(db)).toBe(CURRENT_SCHEMA_VERSION);
   });
@@ -22,10 +22,10 @@ describe("schema migrations", () => {
       "select version, label from schema_migrations where version = ?"
     ).get(CURRENT_SCHEMA_VERSION) as { version: number; label: string } | undefined;
 
-    expect(result.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    expect(result.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
     expect(row).toMatchObject({
       version: CURRENT_SCHEMA_VERSION,
-      label: "egress-decisions-and-content-sha256"
+      label: "room-turns-on-lines"
     });
   });
 
@@ -86,5 +86,34 @@ describe("schema migrations", () => {
     const db = new Database(":memory:");
 
     expect(getSchemaVersion(db)).toBe(0);
+  });
+
+  it("binds room turns to a research line on a database that already had the flat room", () => {
+    const db = new Database(":memory:");
+    runMigrations(db);
+    db.exec("delete from schema_migrations where version = 16");
+    db.exec("drop index if exists idx_room_turns_line");
+    db.exec("alter table room_turns drop column line_id");
+    db.exec("drop table room_turn_links");
+    db.exec(`
+      create table room_turn_links (
+        id text primary key,
+        project_id text not null references projects(id) on delete cascade,
+        from_turn_id text not null references room_turns(id) on delete cascade,
+        to_turn_id text not null references room_turns(id) on delete cascade,
+        relation text not null check (relation in ('fault', 'confirmation', 'reproduce', 'supersedes')),
+        created_at text not null
+      );
+    `);
+
+    const result = runMigrations(db);
+    const columns = db.prepare("pragma table_info(room_turns)").all() as Array<{ name: string }>;
+    const link = db.prepare(
+      "select sql from sqlite_master where type = 'table' and name = 'room_turn_links'"
+    ).get() as { sql: string };
+
+    expect(result.applied).toEqual([16]);
+    expect(columns.some((column) => column.name === "line_id")).toBe(true);
+    expect(link.sql).toContain("'reply'");
   });
 });

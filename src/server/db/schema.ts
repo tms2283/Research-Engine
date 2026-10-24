@@ -905,4 +905,53 @@ when exists (select 1 from owner_adjudication_tasks where id = old.owner_adjudic
 begin
   select raise(abort, 'owner adjudication audit events are append-only');
 end;
+
+create table if not exists project_rooms (
+  project_id text primary key references projects(id) on delete cascade,
+  created_at text not null
+);
+
+create table if not exists room_turns (
+  id text primary key,
+  project_id text not null references projects(id) on delete cascade,
+  line_id text references research_lines(id) on delete cascade,
+  author text not null,
+  question text not null,
+  method text not null,
+  claim text not null,
+  claim_key text not null,
+  body text not null default '',
+  client_op_id text,
+  created_at text not null
+);
+
+create unique index if not exists idx_room_turns_op
+  on room_turns(project_id, client_op_id) where client_op_id is not null;
+
+create index if not exists idx_room_turns_project on room_turns(project_id, created_at);
+
+create index if not exists idx_room_turns_claim on room_turns(project_id, claim_key);
+
+create index if not exists idx_room_turns_line on room_turns(line_id, created_at);
+
+create table if not exists room_turn_links (
+  id text primary key,
+  project_id text not null references projects(id) on delete cascade,
+  from_turn_id text not null references room_turns(id) on delete cascade,
+  to_turn_id text not null references room_turns(id) on delete cascade,
+  relation text not null check (relation in ('fault', 'confirmation', 'reproduce', 'supersedes', 'reply')),
+  created_at text not null
+);
+
+create index if not exists idx_room_turn_links_to on room_turn_links(to_turn_id, relation);
+
+create index if not exists idx_room_turn_links_from on room_turn_links(from_turn_id);
+
+create table if not exists room_turn_votes (
+  turn_id text not null references room_turns(id) on delete cascade,
+  author text not null,
+  value integer not null check (value in (-1, 1)),
+  created_at text not null,
+  primary key (turn_id, author)
+);
 `;

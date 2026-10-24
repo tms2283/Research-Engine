@@ -5,7 +5,7 @@ import { health } from "./hub/health";
 import { streamAutoResearchOutline } from "./hub/autoResearch";
 import { formatSseEvent, subscribeAgentRunStream } from "./hub/autoResearchStream";
 import { getAgentRun } from "./hub/agents";
-import { orchestrateConcierge } from "./hub/concierge";
+import { chatSourcesWithCurrentWeb, orchestrateConcierge } from "./hub/concierge";
 import { acquireViaBroker, probeAcquisitionBroker } from "./hub/acquisitionBroker";
 import { computeGraphNetworkMetrics } from "./hub/graphMetrics";
 import { listGraphNodes, listGraphEdges } from "./hub/graph";
@@ -24,6 +24,9 @@ import {
   addResearchLineNode,
   researchLineViewSchema
 } from "./hub/researchLines";
+import { castRoomVote, getProjectRoom, getRoomTurn, listRoomTurns, postRoomTurn } from "./hub/projectRoom";
+import { askSubscription } from "./hub/subscriptionAsk";
+import { discoverQuestionSources } from "./hub/questionResearch";
 import { buildAgentOpenApi } from "./hub/agentOpenApi";
 import { closeStructuralGap } from "./hub/gapClose";
 import { exportMemoryLogShaped } from "./hub/memoryExport";
@@ -77,7 +80,6 @@ import {
 } from "./hub/claimWeek";
 import {
 
-  chatSources,
   createAgentRun,
   createAudioOverview,
   createMarkup,
@@ -355,6 +357,7 @@ apiRouter.get("/projects/:id/locator/runs", (req, res) => asyncRoute(async () =>
 apiRouter.get("/locator/providers", (_req, res) => asyncRoute(async () => listLocatorProviders(), res));
 apiRouter.post("/locator/providers/:id/test", (req, res) => asyncRoute(async () => testProvider({ provider: req.params.id }), res));
 apiRouter.post("/discovery", (req, res) => asyncRoute(async () => discoverSources(req.body), res));
+apiRouter.post("/paradigm/web-search", (req, res) => asyncRoute(async () => discoverQuestionSources(req.body), res));
 
 // Watchlists
 apiRouter.get("/projects/:id/watchlists", (req, res) => asyncRoute(async () => listWatchlists(req.params.id), res));
@@ -504,7 +507,7 @@ apiRouter.get("/academic/obscure-tiers", (_req, res) => asyncRoute(async () => l
 apiRouter.post("/academic/obscure-discovery", (req, res) => asyncRoute(async () => discoverObscureAcademicSources(req.body), res));
 
 // Intelligence (real LLM-backed for best quality)
-apiRouter.post("/projects/:id/ask", (req, res) => asyncRoute(async () => chatSources({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/projects/:id/ask", (req, res) => asyncRoute(async () => chatSourcesWithCurrentWeb({ ...req.body, projectId: req.params.id }), res));
 apiRouter.post("/projects/:id/concierge", (req, res) => asyncRoute(async () => orchestrateConcierge({ ...req.body, projectId: req.params.id }), res));
 apiRouter.get("/integrations/acquisition/health", (_req, res) => asyncRoute(async () => probeAcquisitionBroker(), res));
 apiRouter.post("/projects/:id/acquisition", (req, res) => asyncRoute(async () => acquireViaBroker({ ...req.body, projectId: req.params.id }), res));
@@ -638,6 +641,16 @@ apiRouter.get("/research-lines/:lineId", (req, res) => asyncRoute(async () => {
 apiRouter.patch("/research-lines/:lineId", (req, res) => asyncRoute(async () => updateResearchLine(req.params.lineId, req.body), res));
 apiRouter.post("/research-lines/:lineId/pins", (req, res) => asyncRoute(async () => pinToResearchLine(req.params.lineId, req.body), res));
 apiRouter.post("/research-lines/:lineId/nodes", (req, res) => asyncRoute(async () => addResearchLineNode(req.params.lineId, req.body), res));
+apiRouter.get("/projects/:id/room", (req, res) => asyncRoute(async () => getProjectRoom(req.params.id), res));
+apiRouter.get("/projects/:id/room/turns", (req, res) => asyncRoute(async () => listRoomTurns({
+  projectId: req.params.id,
+  lineId: typeof req.query.lineId === "string" ? req.query.lineId : undefined,
+  unansweredFor: typeof req.query.unansweredFor === "string" ? req.query.unansweredFor : undefined
+}), res));
+apiRouter.post("/projects/:id/room/ask", (req, res) => asyncRoute(async () => askSubscription({ ...req.body, projectId: req.params.id }), res));
+apiRouter.post("/projects/:id/room/turns", (req, res) => asyncRoute(async () => postRoomTurn({ ...req.body, projectId: req.params.id }), res));
+apiRouter.get("/projects/:id/room/turns/:turnId", (req, res) => asyncRoute(async () => getRoomTurn(req.params.id, req.params.turnId), res));
+apiRouter.post("/projects/:id/room/turns/:turnId/votes", (req, res) => asyncRoute(async () => castRoomVote({ ...req.body, projectId: req.params.id, turnId: req.params.turnId }), res));
 
 // Epistemic Objects (Claims)
 apiRouter.get("/projects/:id/epistemic-objects", (req, res) => asyncRoute(async () => listEpistemicObjects(req.params.id), res));

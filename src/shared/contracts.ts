@@ -688,6 +688,50 @@ export const pinToResearchLineSchema = z.object({
   clientOpId: z.string().min(4).max(120).optional()
 });
 
+export const roomAuthorSchema = z.string().trim().toLowerCase().min(1).max(40).regex(/^[a-z0-9][a-z0-9-]*$/);
+export const roomRelationSchema = z.enum(["fault", "confirmation", "reproduce", "supersedes", "reply"]);
+
+export const postRoomTurnSchema = z.object({
+  projectId: z.string().min(1),
+  lineId: z.string().min(1).optional(),
+  author: roomAuthorSchema,
+  question: z.string().trim().min(1).max(2000),
+  method: z.string().trim().min(1).max(80),
+  claim: z.string().trim().min(1).max(2000),
+  body: z.string().max(100_000).optional(),
+  relation: roomRelationSchema.optional(),
+  targetTurnId: z.string().min(1).optional(),
+  clientOpId: z.string().min(4).max(120).optional()
+}).refine((value) => (value.relation == null) === (value.targetTurnId == null), {
+  message: "relation and targetTurnId are set together"
+});
+
+export const roomVoteSchema = z.object({
+  projectId: z.string().min(1),
+  turnId: z.string().min(1),
+  author: roomAuthorSchema,
+  value: z.union([z.literal(1), z.literal(-1)])
+});
+
+export const listRoomTurnsSchema = z.object({
+  projectId: z.string().min(1),
+  lineId: z.string().min(1).optional(),
+  unansweredFor: roomAuthorSchema.optional()
+});
+
+export const subscriptionVoiceSchema = z.enum(["grok", "claude", "cursor"]);
+
+/** A person approves one subscription-CLI question. approved must be the literal true from that click. */
+export const askSubscriptionSchema = z.object({
+  projectId: z.string().min(1),
+  lineId: z.string().min(1),
+  author: roomAuthorSchema.default("tim"),
+  voice: subscriptionVoiceSchema,
+  question: z.string().trim().min(1).max(4000),
+  approved: z.literal(true),
+  clientOpId: z.string().min(4).max(120).optional()
+});
+
 export const researchLineNodeSchema = z.object({
   kind: z.enum(["goal", "question", "finding", "todo", "decision", "gap", "outline_item", "message"]),
   content: z.string().min(1).max(4000),

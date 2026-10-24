@@ -2,6 +2,7 @@ import { getDb, json, nowIso } from "../db/index";
 import { createProjectSchema, updateProjectSchema } from "../../shared/contracts";
 import { id, rowProject, Row } from "./common";
 import { recordActivity } from "./activity";
+import { ensureProjectRoom } from "./projectRoom";
 import { Project } from "../../shared/types";
 
 export async function listProjects(): Promise<Project[]> {
@@ -57,6 +58,7 @@ export function createProject(input: unknown): Project {
   );
 
   recordActivity(projectId, "project_created", `Created project "${parsed.name}"`, "project", projectId);
+  ensureProjectRoom(projectId);
 
   return getProject(projectId);
 }

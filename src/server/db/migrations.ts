@@ -503,6 +503,88 @@ export const MIGRATIONS: Migration[] = [
         create index if not exists idx_egress_decisions_project on egress_decisions(project_id, created_at);
       `);
     }
+  },
+  {
+    version: 15,
+    label: "project-room-turns",
+    up: (db) => {
+      db.exec(`
+        create table if not exists project_rooms (
+          project_id text primary key references projects(id) on delete cascade,
+          created_at text not null
+        );
+        create table if not exists room_turns (
+          id text primary key,
+          project_id text not null references projects(id) on delete cascade,
+          author text not null,
+          question text not null,
+          method text not null,
+          claim text not null,
+          claim_key text not null,
+          body text not null default '',
+          client_op_id text,
+          created_at text not null
+        );
+        create unique index if not exists idx_room_turns_op
+          on room_turns(project_id, client_op_id) where client_op_id is not null;
+        create index if not exists idx_room_turns_project on room_turns(project_id, created_at);
+        create index if not exists idx_room_turns_claim on room_turns(project_id, claim_key);
+        create table if not exists room_turn_links (
+          id text primary key,
+          project_id text not null references projects(id) on delete cascade,
+          from_turn_id text not null references room_turns(id) on delete cascade,
+          to_turn_id text not null references room_turns(id) on delete cascade,
+          relation text not null check (relation in ('fault', 'confirmation', 'reproduce', 'supersedes')),
+          created_at text not null
+        );
+        create index if not exists idx_room_turn_links_to on room_turn_links(to_turn_id, relation);
+        create index if not exists idx_room_turn_links_from on room_turn_links(from_turn_id);
+        create table if not exists room_turn_votes (
+          turn_id text not null references room_turns(id) on delete cascade,
+          author text not null,
+          value integer not null check (value in (-1, 1)),
+          created_at text not null,
+          primary key (turn_id, author)
+        );
+        insert into project_rooms (project_id, created_at)
+        select id, created_at from projects
+        where not exists (
+          select 1 from project_rooms where project_rooms.project_id = projects.id
+        );
+      `);
+    }
+  },
+  {
+    version: 16,
+    label: "room-turns-on-lines",
+    up: (db) => {
+      const columns = db.prepare("pragma table_info(room_turns)").all() as Array<{ name: string }>;
+      if (!columns.some((column) => column.name === "line_id")) {
+        db.exec("alter table room_turns add column line_id text");
+      }
+      db.exec("create index if not exists idx_room_turns_line on room_turns(line_id, created_at)");
+      const link = db.prepare(
+        "select sql from sqlite_master where type = 'table' and name = 'room_turn_links'"
+      ).get() as { sql: string } | undefined;
+      if (link && !link.sql.includes("'reply'")) {
+        db.exec(`
+          create table room_turn_links_new (
+            id text primary key,
+            project_id text not null references projects(id) on delete cascade,
+            from_turn_id text not null references room_turns(id) on delete cascade,
+            to_turn_id text not null references room_turns(id) on delete cascade,
+            relation text not null check (relation in ('fault', 'confirmation', 'reproduce', 'supersedes', 'reply')),
+            created_at text not null
+          );
+          insert into room_turn_links_new (id, project_id, from_turn_id, to_turn_id, relation, created_at)
+          select id, project_id, from_turn_id, to_turn_id, relation, created_at from room_turn_links;
+          drop table room_turn_links;
+          alter table room_turn_links_new rename to room_turn_links;
+          create index if not exists idx_room_turn_links_to on room_turn_links(to_turn_id, relation);
+          create index if not exists idx_room_turn_links_from on room_turn_links(from_turn_id);
+        `);
+      }
+    }
   }
 ];
 

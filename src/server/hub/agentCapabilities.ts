@@ -28,7 +28,10 @@ import {
   replayMethodRunSchema,
   ablateMethodRunSchema,
   createEpistemicObjectSchema,
-  epistemicObjectProposeSchema
+  epistemicObjectProposeSchema,
+  postRoomTurnSchema,
+  listRoomTurnsSchema,
+  roomVoteSchema
 } from "../../shared/contracts";
 import { gapCloseSchema } from "./gapClose";
 import { cognitionRegistry } from "./cognition";
@@ -301,6 +304,19 @@ export function listAgentTools(): AgentToolDescriptor[] {
       schema: acquisitionRequestSchema,
       path: "/api/projects/:id/acquisition/jobs",
       kind: "job"
+    }),
+    tool("post_room_turn", "Post a room turn on a project, or on one research line when lineId is set. A challenge uses relation fault. An answer uses relation reply. Reproduce and supersede use those relations. A vote is not this tool and does not decide whether the claim counts.", {
+      schema: postRoomTurnSchema,
+      path: "/api/projects/:id/room/turns"
+    }),
+    tool("list_unanswered_room_turns", "List room turns this author has not answered. Pass lineId to stay on one research line. The project is the visibility boundary.", {
+      schema: listRoomTurnsSchema,
+      path: "/api/projects/:id/room/turns",
+      method: "GET"
+    }),
+    tool("cast_room_vote", "Optional up or down vote on a room turn. The vote does not change whether the claim counts.", {
+      schema: roomVoteSchema,
+      path: "/api/projects/:id/room/turns/:turnId/votes"
     })
   ];
 }

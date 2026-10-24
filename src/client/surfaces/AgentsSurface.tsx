@@ -49,6 +49,10 @@ export function AgentsSurface({
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const [lineCompact, setLineCompact] = useState<Record<string, unknown> | null>(null);
   const [todoDraft, setTodoDraft] = useState("");
+  const [subscriptionVoice, setSubscriptionVoice] = useState<"grok" | "claude" | "cursor">("grok");
+  const [subscriptionQuestion, setSubscriptionQuestion] = useState("");
+  const [subscriptionBusy, setSubscriptionBusy] = useState(false);
+  const [subscriptionReply, setSubscriptionReply] = useState<{ author: string; method: string; body: string } | null>(null);
   const [agentCapNote, setAgentCapNote] = useState("");
   const [instrument, setInstrument] = useState<InstrumentReading | null>(null);
   const [instrumentError, setInstrumentError] = useState("");
@@ -238,6 +242,35 @@ export function AgentsSurface({
     }
   }
 
+  async function askSubscriptionVoice() {
+    if (!project?.id || !selectedLineId || !subscriptionQuestion.trim() || subscriptionBusy) return;
+    setSubscriptionBusy(true);
+    setSubscriptionReply(null);
+    try {
+      const result = await api.askSubscription({
+        projectId: project.id,
+        lineId: selectedLineId,
+        author: "tim",
+        voice: subscriptionVoice,
+        question: subscriptionQuestion.trim(),
+        approved: true
+      });
+      setSubscriptionReply({
+        author: result.reply.author,
+        method: result.reply.method,
+        body: result.reply.body
+      });
+      setSubscriptionQuestion("");
+      onNotice?.(result.reply.method === "voice_error"
+        ? `${subscriptionVoice} did not answer. The failure is on this line.`
+        : `${subscriptionVoice} answered on this line.`);
+    } catch (caught) {
+      onError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setSubscriptionBusy(false);
+    }
+  }
+
   async function addTodo() {
     if (!selectedLineId || !todoDraft.trim()) return;
     try {
@@ -266,7 +299,7 @@ export function AgentsSurface({
           <p className="chat-hint">
             This screen runs that fixed script. It does not choose tools. An outside agent uses the HTTP catalog and starts with get_instrument.
           </p>
-          <p className="chat-hint">Local-only calls stay on this machine. Provider text requires allow_configured_providers and an approval. Native scientific methods need structured input. Guided: propose, do not fetch, do not egress.</p>
+          <p className="chat-hint">Question-only current web checks use a sanitized query. Private passages and learned state stay local; external model use of private text, source ingestion, and durable knowledge updates follow their approval controls. Guided agents propose changes without committing them.</p>
           {agentCapNote && <p className="chat-hint">{agentCapNote}</p>}
         </div>
       </div>
@@ -467,6 +500,51 @@ export function AgentsSurface({
               </div>
             )}
           </div>
+        )}
+      </section>
+
+      <section className="research-lines-panel" aria-label="Subscription voices">
+        <div className="section-title"><span>Subscription voices</span></div>
+        <p className="chat-hint">
+          One question on the selected research line. The click is the approval. Grok, Claude, and Cursor use the logged-in subscription on this machine, with tools off. This does not spend API credits. A logged-out seat is stored as a failed turn.
+        </p>
+        {!selectedLineId && <p className="muted">Select a research line first. The line is the topic.</p>}
+        {selectedLineId && (
+          <>
+            <label className="chat-hint" htmlFor="subscription-voice">Voice</label>
+            <select
+              id="subscription-voice"
+              value={subscriptionVoice}
+              onChange={(event) => setSubscriptionVoice(event.target.value as "grok" | "claude" | "cursor")}
+              disabled={subscriptionBusy}
+            >
+              <option value="grok">Grok</option>
+              <option value="claude">Claude</option>
+              <option value="cursor">Cursor</option>
+            </select>
+            <textarea
+              value={subscriptionQuestion}
+              onChange={(event) => setSubscriptionQuestion(event.target.value)}
+              placeholder="Ask this line, tools off"
+              rows={3}
+              maxLength={4000}
+              disabled={subscriptionBusy}
+            />
+            <button
+              type="button"
+              className="primary-button"
+              disabled={!subscriptionQuestion.trim() || subscriptionBusy || !project}
+              onClick={() => void askSubscriptionVoice()}
+            >
+              {subscriptionBusy ? "Waiting for the voice" : "Ask subscription"}
+            </button>
+            {subscriptionReply && (
+              <div className="research-line-log" aria-live="polite">
+                <strong>{subscriptionReply.author} · {subscriptionReply.method}</strong>
+                <p className="subscription-reply">{subscriptionReply.body}</p>
+              </div>
+            )}
+          </>
         )}
       </section>
 
