@@ -2,7 +2,7 @@
 
 name = "Research Workbench v2"
 slug = "research-workbench-v2"
-url = "http://127.0.0.1:5179"
+url = "http://127.0.0.1:8787"
 description = "Local-first research workbench for finding sources, reading, synthesizing, and exporting evidence-backed outputs"
 
 [intent]
@@ -12,13 +12,15 @@ must_do_well = "Find or add a source, read it, and get a grounded answer or arti
 hello_world_task = "Load demo project, search library, read a passage, generate one output artifact"
 
 [main_task]
-description = "On the welcome screen click Try demo project, then verify Search & Locate loads with an active project"
-expected_outcome = "Demo project loads, Search surface is usable, Reader can open a document"
-verification_text = "Search & Locate"
+description = "On the welcome screen, click Try demo project and confirm the sample project is open"
+expected_outcome = "The demo project is open and the person can see a place to ask or read"
+verification_text = "Research Starter Kit"
+start_control = "Try demo project"
+avoid_labels = ["New project", "New", "Create", "Save", "Save new project"]
 
 [returning_task]
-description = "Return to the app and find the same project, sources, and previous outputs"
-expected_outcome = "Previous project and sources are still visible without re-importing"
+description = "Come back and find the same demo project without creating another one"
+expected_outcome = "The demo project is still listed or still open"
 
 [test_data]
 text = "Brown sugar flavored Oreos market research sample notes"
@@ -40,16 +42,9 @@ browsers = ["chromium"]
 
 [notes]
 context = """
-Session setup (do this before probes):
-1. Open http://127.0.0.1:5179 — welcome screen shows disabled nav tabs.
-2. Click "Try demo project" (NOT header "New project" / plus icon).
-3. Wait for workspace; verify Active project combobox has a value.
-4. Main task verification: heading "Search & Locate".
-
-Do NOT click header "Create"/"New project" on welcome — that opens an empty inline form.
-Use "Try demo project" or a project card instead.
-
-Keyboard: press / (with body focused) to focus search when a project is loaded.
-Dev: Vite on 5179, API on 8787.
-Surfaces: Notebook, Search, Auto Research, Insights, Reader, Graph, Outputs, Evidence, Agents, Learning, Canvas, Settings.
+The live app is http://127.0.0.1:8787. The invited first step is Try demo project.
+Header New project creates an empty project and is the wrong door.
+Web search stays off while a project is local-only. Do not flip egress, provider, or citation switches.
+Dev mode, when used, is Vite on 5177 with the API on 8787.
+Surfaces: Concierge, Notebook, Search, Auto Research, Insights, Reader, Graph, Outputs, Evidence, Agents, Learning, Canvas, Settings.
 """

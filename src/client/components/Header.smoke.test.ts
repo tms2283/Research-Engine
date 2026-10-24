@@ -28,7 +28,8 @@ describe("Header smoke", () => {
         onSurface: vi.fn(),
         onUniversalMarkup: vi.fn(),
         onCreateProject: vi.fn(),
-        onProject: vi.fn()
+        onProject: vi.fn(),
+        onShowAllProjects: vi.fn()
       })
     );
 
@@ -37,6 +38,8 @@ describe("Header smoke", () => {
     expect(html).toContain("Auto Research");
     expect(html).toContain("Insights");
     expect(html).toContain("More");
+    expect(html).toContain("Settings");
+    expect(html).toContain("All projects");
     expect(html).toContain("Project One ·");
   });
 });

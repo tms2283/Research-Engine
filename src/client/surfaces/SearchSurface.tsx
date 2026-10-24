@@ -8,9 +8,11 @@ import {
   Search,
   Shield,
   Sparkles,
-  Telescope
+  Telescope,
+  Upload
 } from "lucide-react";
 import { api, type ObscureAcademicDiscoveryPayload } from "../api";
+import { readFileForIngest } from "../utils/appUtils";
 import type {
   LocateMode,
   LocateRecommendedHandler,
@@ -31,6 +33,7 @@ interface SearchSurfaceProps {
   onOpenOutputs?: () => void;
   onError?: (message: string) => void;
   onNotice?: (message: string) => void;
+  onOpenSettings?: () => void;
 }
 
 const HANDLER_LABELS: Record<LocateRecommendedHandler, string> = {
@@ -75,7 +78,8 @@ export default function SearchSurface({
   onIngested,
   onChanged,
   onError,
-  onNotice
+  onNotice,
+  onOpenSettings
 }: SearchSurfaceProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -94,9 +98,11 @@ export default function SearchSurface({
   const [obscureResults, setObscureResults] = useState<ObscureAcademicDiscoveryPayload["results"]>([]);
   const [obscureDiagnostics, setObscureDiagnostics] = useState<ObscureAcademicDiscoveryPayload["diagnostics"] | null>(null);
   const [externalProviders, setExternalProviders] = useState<{ exa?: boolean; tavily?: boolean }>({});
+  const [firstSourceUrl, setFirstSourceUrl] = useState("");
 
   const hasSources = (snapshot?.sources.length ?? 0) > 0;
   const localLibraryOnly = includeLocal && !includeExternal;
+  const libraryLocked = !hasSources && snapshot?.project.egressMode === "local_only";
   const exaConfigured = Boolean(externalProviders.exa);
 
   useEffect(() => {
@@ -207,6 +213,51 @@ export default function SearchSurface({
       onNotice?.(`Added obscure source "${result.title}"`);
     } catch (caught) {
       onError?.(caught instanceof Error ? caught.message : "Ingestion failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function ingestFirstUrl() {
+    const url = firstSourceUrl.trim();
+    if (!url) return;
+    setBusy(true);
+    try {
+      const res = await api.ingestSource({
+        projectId,
+        kind: "web",
+        title: url,
+        uri: url,
+        trustLabel: "web_secondary"
+      });
+      if (onIngested) await onIngested(res.document.id);
+      if (onChanged) await onChanged();
+      setFirstSourceUrl("");
+      onNotice?.("Source added from the link. You can ask about it in Notebook.");
+    } catch (caught) {
+      onError?.(caught instanceof Error ? caught.message : "Could not add that link");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function ingestFirstFile(file: File) {
+    setBusy(true);
+    try {
+      const { kind, content } = await readFileForIngest(file);
+      const res = await api.ingestSource({
+        projectId,
+        kind,
+        title: file.name,
+        content,
+        trustLabel: "user_note",
+        metadata: kind === "image" ? { deferOcr: true } : undefined
+      });
+      if (onIngested) await onIngested(res.document.id);
+      if (onChanged) await onChanged();
+      onNotice?.(`Added "${file.name}". You can ask about it in Notebook.`);
+    } catch (caught) {
+      onError?.(caught instanceof Error ? caught.message : "Could not add that file");
     } finally {
       setBusy(false);
     }
@@ -357,29 +408,76 @@ export default function SearchSurface({
           <div>
             <div className="eyebrow">Discovery</div>
             <h1>Search &amp; Locate</h1>
-            <p>Find web, academic, and local sources — then ingest with one click. <span className="chat-hint">Press <kbd>/</kbd> to focus search.</span></p>
+            <p>
+              {libraryLocked
+                ? "Question chat still checks current public sources with a sanitized query. Project source discovery and ingestion follow your egress settings."
+                : <>Find web, academic, and local sources — then ingest with one click. <span className="chat-hint">Press <kbd>/</kbd> to focus search.</span></>}
+            </p>
           </div>
-          <button
-            type="button"
-            className="icon-text-button"
-            onClick={() => setShowHistory((v) => !v)}
-            aria-expanded={showHistory}
-          >
-            <History size={16} />
-            Recent searches
-          </button>
+          {!libraryLocked && (
+            <button
+              type="button"
+              className="icon-text-button"
+              onClick={() => setShowHistory((v) => !v)}
+              aria-expanded={showHistory}
+            >
+              <History size={16} />
+              Recent searches
+            </button>
+          )}
         </div>
 
         {!hasSources && (
-          <div className="getting-started-banner compact">
+          <div className="getting-started-banner">
             <Sparkles size={18} />
-            <span>
-              <strong>New project?</strong> Search for your topic below, then click <strong>Add to project</strong> on any result.
-            </span>
+            <div className="first-source-panel">
+              <div>
+                <strong>Add a file or a link to start.</strong>
+                <p className="chat-hint first-source-hint">
+                  {libraryLocked
+                    ? "Question chat checks current public sources using only the sanitized question. Adding search results to this project follows its egress settings."
+                    : "You can also search below, then add a result to the project."}
+                </p>
+              </div>
+              <div className="quick-url-row">
+                <input
+                  value={firstSourceUrl}
+                  onChange={(event) => setFirstSourceUrl(event.target.value)}
+                  placeholder="https://..."
+                  aria-label="Link to add"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void ingestFirstUrl();
+                  }}
+                />
+                <button type="button" onClick={() => void ingestFirstUrl()} disabled={busy || !firstSourceUrl.trim()}>
+                  Add link
+                </button>
+              </div>
+              <label className="file-upload-button">
+                <Upload size={14} />
+                Choose file
+                <input
+                  type="file"
+                  accept=".pdf,.docx,.epub,.csv,.tsv,.xlsx,.txt,.md,.vtt,.srt,.png,.jpg,.jpeg,.gif,.webp"
+                  aria-label="Choose a file to add"
+                  disabled={busy}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void ingestFirstFile(file);
+                    event.target.value = "";
+                  }}
+                />
+              </label>
+              {libraryLocked && onOpenSettings && (
+                <button type="button" className="secondary-button" onClick={onOpenSettings}>
+                  Allow web search in Settings
+                </button>
+              )}
+            </div>
           </div>
         )}
 
-        <div className="search-controls">
+        {!libraryLocked && <div className="search-controls">
           <div className="discovery-panel-tabs">
             <button type="button" className={discoveryPanel === "standard" ? "active" : ""} onClick={() => setDiscoveryPanel("standard")}>
               <Search size={16} /> Standard discovery
@@ -490,7 +588,7 @@ export default function SearchSurface({
               )}
             </p>
           )}
-        </div>
+        </div>}
 
         {showHistory && runHistory.length > 0 && (
           <div className="locator-history" role="region" aria-label="Recent searches">
@@ -645,6 +743,12 @@ export default function SearchSurface({
             ))}
           </div>
           </>
+        ) : libraryLocked ? (
+          <div className="search-empty">
+            <Search size={48} />
+            <h2>Nothing in this library yet</h2>
+            <p>Add a link or file above. Question chat checks current public sources automatically; project source discovery and ingestion follow your egress settings.</p>
+          </div>
         ) : (
           <div className="search-empty">
             <Search size={48} />

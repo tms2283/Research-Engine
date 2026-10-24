@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, Bot, Columns3, Database, FileOutput, GraduationCap, Highlighter, Lightbulb, MousePointer2, Network, Plus, Scale, Settings, Sparkles, StickyNote, Search, FlaskConical, ChevronDown } from "lucide-react";
 import { Project } from "../../shared/types";
-import { formatProjectLabel, isPopInboxProject } from "../utils/projectLabels";
+import { formatProjectLabel, formatProjectPickerLabel, isPopInboxProject } from "../utils/projectLabels";
 
 export type Surface = "concierge" | "notebook" | "search" | "reader" | "graph" | "outputs" | "insights" | "agents" | "auto-research" | "evidence" | "learning" | "canvas" | "settings";
 
@@ -39,6 +39,7 @@ interface HeaderProps {
   onUniversalMarkup: (type: "note" | "highlight" | "markup") => void | Promise<void>;
   onCreateProject: (name: string) => void | Promise<void>;
   onProject: (projectId: string) => void | Promise<void>;
+  onShowAllProjects?: () => void;
 }
 
 export function Header({
@@ -50,7 +51,8 @@ export function Header({
   onSurface,
   onUniversalMarkup,
   onCreateProject,
-  onProject
+  onProject,
+  onShowAllProjects
 }: HeaderProps) {
   const [showCreate, setShowCreate] = useState(false);
   const [projectName, setProjectName] = useState("");
@@ -58,8 +60,10 @@ export function Header({
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
   const primarySurfaces = surfaces.filter(({ id }) => PRIMARY_SURFACE_IDS.includes(id));
-  const secondarySurfaces = surfaces.filter(({ id }) => !PRIMARY_SURFACE_IDS.includes(id));
-  const secondaryActive = secondarySurfaces.some(({ id }) => id === surface);
+  const settingsSurface = surfaces.find(({ id }) => id === "settings");
+  const moreSurfaces = surfaces.filter(({ id }) => !PRIMARY_SURFACE_IDS.includes(id) && id !== "settings");
+  const secondaryActive = moreSurfaces.some(({ id }) => id === surface);
+  const activeProject = projects.find((project) => project.id === activeProjectId);
 
   useEffect(() => {
     function onPointerDown(event: MouseEvent) {
@@ -128,7 +132,7 @@ export function Header({
           </button>
           {showMoreMenu && hasActiveProject && (
             <div className="surface-more-dropdown" role="menu">
-              {secondarySurfaces.map(({ id, label, Icon }) => (
+              {moreSurfaces.map(({ id, label, Icon }) => (
                 <button
                   key={id}
                   type="button"
@@ -155,6 +159,24 @@ export function Header({
       </div>
       )}
       <div className="project-tools">
+        {settingsSurface && (
+          <button
+            type="button"
+            className={surface === "settings" ? "active settings-button" : "settings-button"}
+            onClick={() => onSurface("settings")}
+            title={hasActiveProject ? "Settings" : "Settings — select a project first"}
+            aria-current={surface === "settings" ? "page" : undefined}
+            disabled={!hasActiveProject}
+          >
+            <Settings size={16} />
+            <span>Settings</span>
+          </button>
+        )}
+        {hasActiveProject && onShowAllProjects && (
+          <button type="button" className="secondary-button all-projects-button" onClick={onShowAllProjects}>
+            All projects
+          </button>
+        )}
         {showCreate ? (
           <div className="project-create">
             <input
@@ -179,17 +201,18 @@ export function Header({
           </button>
         )}
         <select
-          className={`project-picker${isPopInboxProject(projects.find((p) => p.id === activeProjectId)) ? " project-picker-pop" : ""}`}
+          className={`project-picker${isPopInboxProject(activeProject) ? " project-picker-pop" : ""}`}
           value={activeProjectId}
           onChange={(event) => void onProject(event.target.value)}
           aria-label="Active project"
+          title={activeProject ? formatProjectLabel(activeProject) : "Active project"}
           disabled={!projects.length}
         >
           {!activeProjectId && <option value="">Select a project…</option>}
           {[...projects]
             .sort((a, b) => Number(isPopInboxProject(b)) - Number(isPopInboxProject(a)))
             .map((project) => (
-              <option key={project.id} value={project.id}>{formatProjectLabel(project)}</option>
+              <option key={project.id} value={project.id}>{formatProjectPickerLabel(project)}</option>
             ))}
         </select>
       </div>

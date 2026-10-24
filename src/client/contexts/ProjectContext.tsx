@@ -14,6 +14,7 @@ interface ProjectContextValue {
   refreshProject: () => Promise<void>;
   loadProjectById: (id: string) => Promise<void>;
   createProject: (name: string) => Promise<void>;
+  showProjectList: () => void;
   updateActiveProject: (payload: Partial<Project> & { archived?: boolean }) => Promise<void>;
   deleteActiveProject: () => Promise<void>;
   importProjectBundle: (bundle: ProjectBundle) => Promise<void>;
@@ -89,22 +90,20 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
             projectId: result.project.id,
             suggestions: constellation.suggestions
           }));
-          const bridged = constellation.suggestions.filter((item) => item.bridgeCount > 0).length;
-          setMessage(
-            bridged > 0
-              ? `Project created — ${bridged} constellation match(es) available in Graph`
-              : `Project created — link other projects in Graph constellation view`
-          );
-        } else {
-          setMessage(`Project "${result.project.name}" created`);
         }
       } catch {
-        setMessage(`Project "${result.project.name}" created`);
+        // Suggestions are optional. Creating the project already succeeded.
       }
+      setMessage(`Project "${result.project.name}" created. Add a file or a link to start.`);
     } catch (caught) {
       setError(`Failed to create project: ${caught instanceof Error ? caught.message : String(caught)}`);
     }
   }, [refreshProjectList, loadProjectById, setError, setMessage]);
+
+  const showProjectList = useCallback(() => {
+    setActiveProjectId("");
+    setSnapshot(null);
+  }, []);
 
   const updateActiveProject = useCallback(async (payload: Partial<Project> & { archived?: boolean }) => {
     if (!activeProjectId) return;
@@ -164,6 +163,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       refreshProject,
       loadProjectById,
       createProject,
+      showProjectList,
       updateActiveProject,
       deleteActiveProject,
       importProjectBundle

@@ -13,6 +13,25 @@ export function formatProjectLabel(project: Project): string {
   return `${name} · ${date}`;
 }
 
+/**
+ * Closed project menu. A native select cuts off the end of the label, so a long
+ * name keeps its ending in front (that is where "(repeat)" and similar suffixes live).
+ * The full name stays on the control's title tooltip.
+ */
+export function formatProjectPickerLabel(project: Project, limit = 48): string {
+  const full = formatProjectLabel(project);
+  if (full.length <= limit) return full;
+  const date = new Date(project.createdAt).toLocaleDateString();
+  const suffix = project.archivedAt ? ` · ${date} [archived]` : ` · ${date}`;
+  const name = isPopInboxProject(project) ? "POP Inbox · captures" : project.name;
+  const budget = Math.max(18, limit - suffix.length);
+  if (name.length <= budget) return `${name}${suffix}`;
+  const tail = Math.min(16, Math.max(10, Math.floor(budget * 0.45)));
+  const head = Math.max(8, budget - tail - 3);
+  const ending = name.slice(name.length - tail).trim();
+  return `${ending} · ${name.slice(0, head)}…${suffix}`;
+}
+
 /** Welcome grid: one card per project name (latest wins) to avoid duplicate-name walls. */
 export function dedupeProjectsForWelcome(projects: Project[]): Project[] {
   const latestByName = new Map<string, Project>();

@@ -33,6 +33,7 @@ export function ConciergeSurface({
 }: ConciergeSurfaceProps) {
   const { transcript, busy, submit } = useConcierge({ projectId, resolveEgress, onError });
   const [input, setInput] = useState("");
+  const [draftReady, setDraftReady] = useState(false);
   const [frameworkId, setFrameworkId] = useState("dialectical");
   const [depthMode, setDepthMode] = useState<DepthMode>("student");
   const [researchLines, setResearchLines] = useState<Array<{ id: string; title: string; status: string; epistemicObjectId?: string | null }>>([]);
@@ -47,10 +48,6 @@ export function ConciergeSurface({
   const [claimQueue, setClaimQueue] = useState<Array<{ id: string; title: string; reasons: string[] }>>([]);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, [projectId]);
 
   useEffect(() => {
     if (!projectId) return;
@@ -87,9 +84,21 @@ export function ConciergeSurface({
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [transcript.length, busy]);
 
-  async function onSubmit(event?: FormEvent) {
-    event?.preventDefault();
-    const text = input.trim();
+  useEffect(() => {
+    setDraftReady(false);
+    setInput(sessionStorage.getItem(`conciergeDraft:${projectId}`) || "");
+    setDraftReady(true);
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!draftReady || !projectId) return;
+    const key = `conciergeDraft:${projectId}`;
+    if (input.trim()) sessionStorage.setItem(key, input);
+    else sessionStorage.removeItem(key);
+  }, [draftReady, input, projectId]);
+
+  async function ask(raw: string) {
+    const text = raw.trim();
     if (!text || busy) return;
     setInput("");
     const turn = await submit(text, {
@@ -108,6 +117,11 @@ export function ConciergeSurface({
     if (turn.refusal) onNotice("Could not ground an answer — see suggestions on the card");
     else if (turn.lineDelta) onNotice(`${turn.intent} ready · line +${turn.lineDelta.pinsAdded} pins`);
     else onNotice(`${turn.intent} ready`);
+  }
+
+  function onSubmit(event?: FormEvent) {
+    event?.preventDefault();
+    void ask(input);
   }
 
   function handleDescend(surface: string, scope?: Record<string, unknown>) {
@@ -141,7 +155,7 @@ export function ConciergeSurface({
           <Sparkles size={22} aria-hidden />
           <div>
             <h1>Concierge</h1>
-            <p>Ask, research, compare, or show — answers stay grounded in your library.</p>
+            <p>Ask, research, compare, or show. Questions check current web sources and your project library; private passages stay under project egress controls.</p>
           </div>
         </div>
       </header>
@@ -149,16 +163,16 @@ export function ConciergeSurface({
       <div className="concierge-transcript" aria-live="polite">
         {transcript.length === 0 && (
           <div className="concierge-empty">
-            <p>Start with a question, or try one of these:</p>
+            <p>Try one of these, or write your own below.</p>
             <div className="concierge-examples">
               {EXAMPLE_PROMPTS.map((prompt) => (
                 <button
                   key={prompt}
                   type="button"
                   className="concierge-example-chip"
+                  disabled={busy}
                   onClick={() => {
-                    setInput(prompt);
-                    inputRef.current?.focus();
+                    void ask(prompt);
                   }}
                 >
                   {prompt}
@@ -182,12 +196,111 @@ export function ConciergeSurface({
 
         {busy && (
           <div className="concierge-loading" role="status">
-            Classifying intent and gathering grounded evidence…
+            Searching current public sources and checking your project library…
           </div>
         )}
         <div ref={endRef} />
       </div>
 
+      <form className="concierge-composer" onSubmit={(event) => void onSubmit(event)}>
+        <label className="sr-only" htmlFor="concierge-input">
+          Ask the Concierge
+        </label>
+        <div className="concierge-ask-row">
+          <textarea
+            id="concierge-input"
+            ref={inputRef}
+            value={input}
+            rows={2}
+            placeholder="Ask, research, compare, or show…"
+            disabled={busy}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void onSubmit();
+              }
+            }}
+          />
+          <button type="submit" className="primary-button" disabled={busy || !input.trim()} aria-label="Submit Concierge request">
+            <Send size={16} />
+            <span>{busy ? "Working…" : "Ask"}</span>
+          </button>
+        </div>
+        <details className="concierge-tune">
+          <summary>Tune this question</summary>
+          <div className="concierge-composer-tools">
+            <label>
+              Research line
+              <select
+                value={researchLineId}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setResearchLineId(next);
+                  if (projectId) sessionStorage.setItem(`activeResearchLine:${projectId}`, next);
+                  const bound = researchLines.find((line) => line.id === next)?.epistemicObjectId;
+                  if (bound) {
+                    setEpistemicObjectId(bound);
+                    if (projectId) sessionStorage.setItem(`activeClaim:${projectId}`, bound);
+                  }
+                }}
+                aria-label="Active research line for Concierge"
+              >
+                <option value="">None (no attach)</option>
+                {researchLines.map((line) => (
+                  <option key={line.id} value={line.id}>{line.title}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Work on Claim
+              <select
+                value={epistemicObjectId}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setEpistemicObjectId(next);
+                  if (projectId) sessionStorage.setItem(`activeClaim:${projectId}`, next);
+                }}
+                aria-label="Active Claim for Concierge"
+              >
+                <option value="">None</option>
+                {claims.map((claim) => (
+                  <option key={claim.id} value={claim.id}>{claim.title} ({claim.rung})</option>
+                ))}
+              </select>
+            </label>
+            <div className="concierge-depth-row" role="group" aria-label="Explanation depth">
+              <span className="concierge-tool-label">Depth</span>
+              <div className="depth-grid concierge-depth-grid">
+                {DEPTH_MODES.map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    className={depthMode === mode.id ? "active" : ""}
+                    disabled={busy}
+                    onClick={() => setDepthMode(mode.id)}
+                    aria-pressed={depthMode === mode.id}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label>
+              Compare framework
+              <select
+                value={frameworkId}
+                onChange={(event) => setFrameworkId(event.target.value)}
+                aria-label="Synthesis framework for compare"
+              >
+                <option value="dialectical">Dialectical (default)</option>
+                <option value="red_team">Red team</option>
+                <option value="steel_man">Steel man</option>
+                <option value="first_principles">First principles</option>
+              </select>
+            </label>
+          </div>
+        </details>
       <details className="claim-week">
         <summary>Claim week</summary>
         <p className="chat-hint">A method run with passage pins and a falsifier can mint. An unpinned thesis is refused.</p>
@@ -211,6 +324,7 @@ export function ConciergeSurface({
           <button
             type="button"
             className="secondary-button"
+            aria-label="Mint claim"
             disabled={busy}
             onClick={() => {
               void api.mintClaim({
@@ -242,6 +356,7 @@ export function ConciergeSurface({
           <button
             type="button"
             className="secondary-button"
+            aria-label="Verification queue"
             onClick={() => {
               void api.listClaimQueue(projectId)
                 .then((result) => setClaimQueue(result.rows))
@@ -260,100 +375,6 @@ export function ConciergeSurface({
           </ul>
         )}
       </details>
-      <form className="concierge-composer" onSubmit={(event) => void onSubmit(event)}>
-        <label className="sr-only" htmlFor="concierge-input">
-          Ask the Concierge
-        </label>
-        <textarea
-          id="concierge-input"
-          ref={inputRef}
-          value={input}
-          rows={2}
-          placeholder="Ask, research, compare, or show…"
-          disabled={busy}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              void onSubmit();
-            }
-          }}
-        />
-        <div className="concierge-composer-tools">
-          <label>
-            Research line
-            <select
-              value={researchLineId}
-              onChange={(event) => {
-                const next = event.target.value;
-                setResearchLineId(next);
-                if (projectId) sessionStorage.setItem(`activeResearchLine:${projectId}`, next);
-                const bound = researchLines.find((line) => line.id === next)?.epistemicObjectId;
-                if (bound) {
-                  setEpistemicObjectId(bound);
-                  if (projectId) sessionStorage.setItem(`activeClaim:${projectId}`, bound);
-                }
-              }}
-              aria-label="Active research line for Concierge"
-            >
-              <option value="">None (no attach)</option>
-              {researchLines.map((line) => (
-                <option key={line.id} value={line.id}>{line.title}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Work on Claim
-            <select
-              value={epistemicObjectId}
-              onChange={(event) => {
-                const next = event.target.value;
-                setEpistemicObjectId(next);
-                if (projectId) sessionStorage.setItem(`activeClaim:${projectId}`, next);
-              }}
-              aria-label="Active Claim for Concierge"
-            >
-              <option value="">None</option>
-              {claims.map((claim) => (
-                <option key={claim.id} value={claim.id}>{claim.title} ({claim.rung})</option>
-              ))}
-            </select>
-          </label>
-          <div className="concierge-depth-row" role="group" aria-label="Explanation depth">
-            <span className="concierge-tool-label">Depth</span>
-            <div className="depth-grid concierge-depth-grid">
-              {DEPTH_MODES.map((mode) => (
-                <button
-                  key={mode.id}
-                  type="button"
-                  className={depthMode === mode.id ? "active" : ""}
-                  disabled={busy}
-                  onClick={() => setDepthMode(mode.id)}
-                  aria-pressed={depthMode === mode.id}
-                >
-                  {mode.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <label>
-            Compare framework
-            <select
-              value={frameworkId}
-              onChange={(event) => setFrameworkId(event.target.value)}
-              aria-label="Synthesis framework for compare"
-            >
-              <option value="dialectical">Dialectical (default)</option>
-              <option value="red_team">Red team</option>
-              <option value="steel_man">Steel man</option>
-              <option value="first_principles">First principles</option>
-            </select>
-          </label>
-          <button type="submit" className="primary-button" disabled={busy || !input.trim()} aria-label="Submit Concierge request">
-            <Send size={16} />
-            <span>{busy ? "Working…" : "Ask"}</span>
-          </button>
-        </div>
       </form>
     </div>
   );

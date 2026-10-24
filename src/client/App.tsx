@@ -35,6 +35,7 @@ function App() {
     refreshProject,
     loadProjectById,
     createProject,
+    showProjectList,
     updateActiveProject,
     deleteActiveProject,
     importProjectBundle
@@ -80,6 +81,7 @@ function App() {
   const [welcomeProjectName, setWelcomeProjectName] = useState("");
   const [guideDismissed, setGuideDismissed] = useState(() => isResearchGuideDismissed(activeProjectId));
   const mainRef = useRef<HTMLElement | null>(null);
+  const openedProjectRef = useRef<string | null>(null);
 
   useEffect(() => {
     setGuideDismissed(isResearchGuideDismissed(activeProjectId));
@@ -104,14 +106,21 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (activeProjectId) {
-      const fromHash = surfaceFromLocation();
-      const saved = localStorage.getItem(LAST_SURFACE_KEY) as Surface | null;
-      const next = fromHash || saved || "concierge";
-      setSurface(next);
-      window.history.replaceState(null, "", `#${next}`);
+    if (!activeProjectId) {
+      openedProjectRef.current = null;
+      return;
     }
-  }, [activeProjectId]);
+    if (snapshot?.project.id !== activeProjectId) return;
+    if (openedProjectRef.current === activeProjectId) return;
+    openedProjectRef.current = activeProjectId;
+    const empty = (snapshot.sources?.length ?? 0) === 0;
+    const fromHash = surfaceFromLocation();
+    const saved = localStorage.getItem(LAST_SURFACE_KEY) as Surface | null;
+    const next = empty ? "search" : (fromHash || saved || "concierge");
+    setSurface(next);
+    localStorage.setItem(LAST_SURFACE_KEY, next);
+    window.history.replaceState(null, "", `#${next}`);
+  }, [activeProjectId, snapshot]);
 
   const commitSurface = useCallback((next: Surface) => {
     setSurface(next);
@@ -269,7 +278,6 @@ function App() {
     }
     await createProject(name);
     setWelcomeProjectName("");
-    commitSurface("concierge");
   }
 
   async function tryDemoProject() {
@@ -303,6 +311,7 @@ function App() {
         onUniversalMarkup={handleUniversalMarkup}
         onCreateProject={createProject}
         onProject={loadProjectById}
+        onShowAllProjects={showProjectList}
       />
 
       <main ref={mainRef} className="app-main" id="main-content" data-active-surface={surface} tabIndex={-1}>
@@ -413,7 +422,7 @@ function App() {
                 <Brain size={48} className="welcome-icon" />
                 <h1>Research Workbench</h1>
                 <p>
-                  Your local research studio — discover sources, read with citations, synthesize breakthrough insights, and export evidence-backed reports. Nothing leaves your machine unless you allow it.
+                  Your local research studio — discover sources, read with citations, synthesize insights, and export evidence-backed reports. Current fact-checks send only a sanitized question to public search; private sources and learned state stay on this machine.
                 </p>
               </div>
 
@@ -428,7 +437,7 @@ function App() {
                 </div>
                 <div className="welcome-step">
                   <strong>2. Search &amp; ingest</strong>
-                  <span>Find web and academic sources, then add them with one click</span>
+                  <span>Add a file or link. Question chat always checks current public sources; project source discovery follows your egress settings</span>
                 </div>
                 <div className="welcome-step">
                   <strong>3. Insight Lab</strong>

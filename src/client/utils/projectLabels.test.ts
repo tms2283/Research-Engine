@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   dedupeProjectsForWelcome,
   formatProjectLabel,
+  formatProjectPickerLabel,
   resolveInitialProjectId
 } from "./projectLabels";
 import type { Project } from "../../shared/types";
@@ -26,6 +27,17 @@ describe("projectLabels", () => {
     const label = formatProjectLabel(project("prj_a", "Demo: Research Starter Kit", "2026-07-06T12:00:00.000Z"));
     expect(label).toContain("Demo: Research Starter Kit");
     expect(label).toContain("·");
+  });
+
+  it("keeps both ends of a long project name in the menu", () => {
+    const base = "Brown sugar flavored Oreos market research sample notes";
+    const original = formatProjectPickerLabel(project("prj_a", base, "2026-10-15T00:00:00.000Z"));
+    const repeat = formatProjectPickerLabel(project("prj_b", `${base} (repeat)`, "2026-10-15T01:00:00.000Z"));
+    expect(original).not.toBe(repeat);
+    expect(repeat).toContain("(repeat)");
+    expect(original.length).toBeLessThanOrEqual(64);
+    expect(repeat.length).toBeLessThanOrEqual(64);
+    expect(original.slice(0, 24)).not.toBe(repeat.slice(0, 24));
   });
 
   it("labels POP Inbox as capture inbox", () => {

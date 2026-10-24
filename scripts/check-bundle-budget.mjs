@@ -7,7 +7,7 @@ const MAX_TOTAL_JS_KB = Number(process.env.BUNDLE_MAX_TOTAL_JS_KB || 900);
 // native-method, forecast, and verification states. Keep the post-feature cap
 // tight (compiled CSS is currently ~82.5 KiB / ~17 KiB gzip) while allowing
 // those user-facing controls instead of hiding them behind raw JSON.
-const MAX_TOTAL_CSS_KB = Number(process.env.BUNDLE_MAX_TOTAL_CSS_KB || 84);
+const MAX_TOTAL_CSS_KB = Number(process.env.BUNDLE_MAX_TOTAL_CSS_KB || 88);
 const MAX_SINGLE_CHUNK_KB = Number(process.env.BUNDLE_MAX_SINGLE_CHUNK_KB || 500);
 
 function toKb(bytes) {

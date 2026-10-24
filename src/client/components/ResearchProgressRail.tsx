@@ -27,7 +27,7 @@ function buildSteps(snapshot: ProjectSnapshot | null): ResearchGuideStep[] {
     {
       id: "sources",
       label: "Add sources",
-      detail: sources > 0 ? `${sources} source(s) in project` : "Search or paste a URL",
+      detail: sources > 0 ? `${sources} source(s) in project` : "Paste a link or choose a file",
       surface: "search",
       done: sources > 0
     },

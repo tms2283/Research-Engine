@@ -190,6 +190,7 @@ export function SurfaceContainer(props: SurfaceContainerProps) {
           onOpenOutputs={openOutputsWithArtifact}
           onError={setError}
           onNotice={setMessage}
+          onOpenSettings={() => onSetSurface("settings")}
         />
       )}
 
