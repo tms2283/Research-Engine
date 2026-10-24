@@ -22,6 +22,7 @@
     "test": "vitest run",
     "qa:visual": "node scripts/capture-qa-screenshots.mjs",
     "mcp:scholar": "node scripts/scholar-mcp.mjs",
+    "session:resume": "tsx scripts/write-session-resume.ts",
     "agent:openapi": "node scripts/dump-agent-openapi.mjs",
     "qa:e2e": "node scripts/e2e-user-walkthrough.mjs",
     "qa:release-drills": "vitest run --maxWorkers=2 src/server/releaseDrills.test.ts",
