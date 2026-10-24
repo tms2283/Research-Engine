@@ -74,7 +74,7 @@ export async function verifyDraft(input: unknown) {
         llmVerify: async (verificationPrompt) => callGemini(
           prepareTextForEgress(verificationPrompt, control),
           { temperature: 0, maxOutputTokens: 12 },
-          { allowed: true }
+          { allowed: true, remoteAllowed: false, externalRedaction: control.redaction }
         ),
         maximumClaims: 20
       })

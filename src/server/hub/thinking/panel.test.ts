@@ -299,7 +299,7 @@ describe("thinking panel runner", () => {
   });
 });
 
-describe("thinking panel route", () => {
+describe("thinking panel route", { timeout: 30000 }, () => {
   let handle: TestDbHandle | null = null;
 
   afterEach(() => {

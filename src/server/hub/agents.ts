@@ -1069,20 +1069,41 @@ async function executeAgentRole(
       control
     );
 
+    const guided = typeof budgetJson.guided === "string" ? budgetJson.guided : "";
     if (isProviderCapabilityEnabled(project.id, "gemini", "generation.gemini.artifact_builder.v1") && canUseProviderEgress(egress, control)) {
        const response = await callGemini(
          prepareTextForEgress(prompt, control),
          { temperature: 0.3 },
-         { allowed: true }
+         { allowed: true, remoteAllowed: egress.externalAllowed, externalRedaction: control.redaction }
        );
-       return { 
-         summary: `Completed ${role} stage.`,
-         findings: response || "No findings generated.",
-         sourcesUsed: passages.map(p => p.sourceId)
+       if (response) {
+         return {
+           summary: `Completed ${role} stage.`,
+           findings: response,
+           sourcesUsed: passages.map(p => p.sourceId)
+         };
+       }
+       const localFallbackUnavailable = egress.providerId === "auto" && egress.externalAllowed === false;
+       return {
+         summary: localFallbackUnavailable
+           ? `External egress denied; local fallback unavailable for ${role}.`
+           : `No findings generated for ${role}.`,
+         findings: [
+           localFallbackUnavailable
+             ? "Denied for external providers. Local inference returned no findings, so no answer was produced."
+             : "No findings generated.",
+           FIRST_RUN_CONTRACT,
+           guided,
+           passages.length
+             ? `Retrieved ${passages.length} stored passage(s). Retrieval is not an answer.`
+             : "No stored passage was retrieved."
+         ].filter(Boolean).join("\n"),
+         sourcesUsed: passages.map(p => p.sourceId),
+         ...(localFallbackUnavailable ? { egressDenied: true, actualProvider: "local-fallback" } : {}),
+         pipeline: "fixed_script"
        };
     }
 
-    const guided = typeof budgetJson.guided === "string" ? budgetJson.guided : "";
     return {
       summary: "Provider call denied.",
       findings: [

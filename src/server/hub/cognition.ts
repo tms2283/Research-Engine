@@ -1,5 +1,8 @@
 import { providerEnv } from "../config";
 import { clampText } from "./common";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 
 /**
  * CognitionProvider — the model-agnostic text-generation seam (Tier A1).
@@ -20,6 +23,7 @@ import { clampText } from "./common";
 export interface CognitionOptions {
   temperature?: number;
   maxOutputTokens?: number;
+  model?: string;
 }
 
 export interface CognitionResult {
@@ -30,6 +34,9 @@ export interface CognitionResult {
 
 export interface CognitionAuthorization {
   allowed: true;
+  /** Cloud-capable routes may use this only after project egress approval. */
+  remoteAllowed?: boolean;
+  externalRedaction?: "none" | "mask_sensitive";
 }
 
 export interface CognitionProvider {
@@ -38,7 +45,7 @@ export interface CognitionProvider {
   /** True when calling this provider sends data off this machine. */
   egress: boolean;
   configured: () => boolean;
-  complete: (prompt: string, options?: CognitionOptions) => Promise<CognitionResult | null>;
+  complete: (prompt: string, options?: CognitionOptions, authorization?: CognitionAuthorization) => Promise<CognitionResult | null>;
 }
 
 interface CognitionProviderState {
@@ -53,7 +60,7 @@ interface CognitionProviderState {
 export class CognitionRegistry {
   private providers = new Map<string, CognitionProvider>();
   private states = new Map<string, CognitionProviderState>();
-  private activeProviderId = "gemini";
+  private activeProviderId = "auto";
 
   register(provider: CognitionProvider) {
     this.providers.set(provider.id, provider);
@@ -90,7 +97,7 @@ export class CognitionRegistry {
     if (provider.egress && !authorization?.allowed) return null;
     if (!provider.configured()) return null;
     try {
-      const result = await provider.complete(prompt, options);
+      const result = await provider.complete(prompt, options, authorization);
       if (result && result.text.trim()) {
         this.markSuccess(provider.id);
         return result;
@@ -105,6 +112,23 @@ export class CognitionRegistry {
           `Cognition provider ${provider.id} degraded; deterministic fallback in effect: ${errorMessage(error)}`
         );
       }
+      return null;
+    }
+  }
+
+  /** Run the registered loopback provider directly, regardless of the active route. */
+  async completeLocal(prompt: string, options?: CognitionOptions): Promise<CognitionResult | null> {
+    const provider = this.providers.get("local");
+    if (!provider || !provider.configured()) return null;
+    try {
+      const result = await provider.complete(prompt, options, { allowed: true, remoteAllowed: false });
+      if (result && result.text.trim()) {
+        this.markSuccess(provider.id);
+        return result;
+      }
+      return null;
+    } catch (error) {
+      this.markFailure(provider.id, error);
       return null;
     }
   }
@@ -151,6 +175,214 @@ function errorMessage(error: unknown): string {
 function geminiApiKeys(): string[] {
   if (!providerEnv.geminiApiKey) return [];
   return providerEnv.geminiApiKey.split(",").map((k) => k.trim()).filter(Boolean);
+}
+
+type RoutedTask = "routine" | "coding" | "reasoning" | "creative";
+
+function classifyRoutedTask(prompt: string): RoutedTask {
+  const taskText = prompt.split(/\n(?:Passages|Sources):/i, 1)[0] ?? prompt;
+  const head = taskText.slice(0, 1800).toLowerCase();
+  if (/\b(refactor|implement|debug|fix the bug|write code|coding task|repository|codebase|typescript|python|compile|migration|api endpoint|architecture review|ship this feature|change the code)\b/.test(head)
+    || /\b(create|write|edit|update|modify)\b.{0,100}\b(code|file|function|test|module|script|api|repo|component)\b/.test(head)) return "coding";
+  if (/\b(prove|theorem|formal reasoning|multi-step|derive|causal inference|tradeoffs|compare|contrast|counterexample|falsif|deep reasoning|hard problem|high-stakes|medical|legal|financial|not sure how|unclear requirements|ambiguous|evaluate|analyze|synthesize|recommend|strategy|architecture|design)\b/.test(head)) return "reasoning";
+  if (/\b(brainstorm|invent|original concept|creative direction|story|fiction|poem|imaginative|novel approach|cross-domain synthesis|design a world|generate ideas|dialogue|narration|creative script)\b/.test(head)) return "creative";
+  if (head.length > 900 && (head.match(/[.!?]/g)?.length ?? 0) > 5) return "reasoning";
+  return "routine";
+}
+
+let ollamaCatalogCache: { expiresAt: number; models: Array<{ name: string; size?: number }> } | undefined;
+
+async function installedLocalModels(): Promise<Array<{ name: string; size?: number }>> {
+  if (ollamaCatalogCache && ollamaCatalogCache.expiresAt > Date.now()) return ollamaCatalogCache.models;
+  try {
+    const endpoint = new URL(providerEnv.localLlmBaseUrl);
+    if (!isLoopbackHost(endpoint.hostname)) return [];
+    endpoint.pathname = "/api/tags";
+    endpoint.search = "";
+    const response = await fetch(endpoint, { signal: AbortSignal.timeout(1500) });
+    if (!response.ok) return [];
+    const data = await response.json() as { models?: Array<{ name?: string; size?: number }> };
+    const models = (data.models ?? []).filter((model): model is { name: string; size?: number } => typeof model.name === "string");
+    ollamaCatalogCache = { expiresAt: Date.now() + 60_000, models };
+    return models;
+  } catch {
+    return [];
+  }
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
+}
+
+function chooseLocalModel(task: RoutedTask, models: Array<{ name: string; size?: number }>): string {
+  if (!models.length) return providerEnv.localLlmModel;
+  const candidates = models.map((model) => ({ ...model, lower: model.name.toLowerCase() }));
+  const choose = (pattern: RegExp, preferSmall = false) => {
+    const matches = candidates.filter((model) => pattern.test(model.lower));
+    matches.sort((a, b) => preferSmall
+      ? (a.size ?? Number.MAX_SAFE_INTEGER) - (b.size ?? Number.MAX_SAFE_INTEGER)
+      : (b.size ?? 0) - (a.size ?? 0));
+    return matches[0]?.name;
+  };
+  if (task === "coding") return choose(/coder|codestral|devstral/) ?? choose(/deepseek-r1|qwen|gemma/);
+  if (task === "reasoning") return choose(/deepseek-r1|qwq|reason/) ?? choose(/phi4|qwen3\.5|gemma4/);
+  if (task === "creative") return choose(/gemma4|qwen3\.5|llama3\.3|mistral/) ?? choose(/qwen|llama/);
+  return choose(/gemma3:4b|phi3|qwen2\.5:3b|llama3\.2:3b/, true) ?? choose(/qwen3\.5|gemma4|llama3\.1/, true);
+}
+
+function findClaudeExecutable(): string | null {
+  const extensions = process.platform === "win32" ? [".exe", ".cmd", ".bat"] : [""];
+  for (const directory of (process.env.PATH ?? "").split(path.delimiter)) {
+    for (const extension of extensions) {
+      const candidate = path.join(directory.replace(/^"|"$/g, ""), `claude${extension}`);
+      try {
+        if (fs.statSync(candidate).isFile()) return candidate;
+      } catch { /* try the next PATH entry */ }
+    }
+  }
+  return null;
+}
+
+async function completeWithClaude(prompt: string): Promise<CognitionResult | null> {
+  const executable = findClaudeExecutable();
+  if (!executable) return null;
+  // The CLI is used as a text model only: no tools, no persisted session,
+  // bounded to one turn, and never given a project working directory.
+  const run = (model: "opus" | "sonnet") => new Promise<CognitionResult | null>((resolve, reject) => {
+    const args = ["-p", "--output-format", "json", "--model", model, "--max-turns", "1", "--tools", "", "--no-session-persistence"];
+    if (model === "opus") args.push("--effort", "max");
+    // npm installs Claude Code as a .cmd shim on Windows, which requires the
+    // platform command processor. All arguments are fixed here; user content
+    // is sent over stdin, never interpolated into a command string.
+    const child = spawn(executable, args, {
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+      shell: process.platform === "win32"
+    });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const finish = (result: CognitionResult | null, error?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (error) reject(error); else resolve(result);
+    };
+    const timeout = setTimeout(() => {
+      child.kill();
+      finish(null, new Error("Claude CLI request timed out"));
+    }, 120_000);
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
+      if (stdout.length > 1_000_000) {
+        child.kill();
+        finish(null, new Error("Claude CLI response exceeded the output limit"));
+      }
+    });
+    child.stderr.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-4_000); });
+    child.on("error", (error) => finish(null, error));
+    child.on("close", (code) => {
+      if (code !== 0) return finish(null, new Error(stderr.trim() || `Claude CLI exited with code ${code}`));
+      try {
+        const data = JSON.parse(stdout) as { result?: string; is_error?: boolean; model?: string };
+        const text = data.is_error ? "" : data.result?.trim();
+        finish(text ? { text, provider: "claude-cli", model: data.model || model } : null);
+      } catch {
+        finish(null, new Error("Claude CLI returned an unreadable response"));
+      }
+    });
+    child.stdin.end(prompt);
+  });
+  try {
+    return await run("opus").then((result) => result ?? run("sonnet"));
+  } catch {
+    try { return await run("sonnet"); } catch { return null; }
+  }
+}
+
+function findOpenClawRuntime(): { node: string; entrypoint: string } | null {
+  const npmRoot = process.platform === "win32" && process.env.APPDATA
+    ? path.join(process.env.APPDATA, "npm")
+    : process.env.NPM_CONFIG_PREFIX || "";
+  const entrypoint = path.join(npmRoot, "node_modules", "openclaw", "openclaw.mjs");
+  const node = process.platform === "win32" ? path.join(npmRoot, "node.exe") : process.execPath;
+  try {
+    if (fs.statSync(entrypoint).isFile() && fs.statSync(node).isFile()) return { node, entrypoint };
+  } catch { /* OpenClaw subscription routing is optional; use local fallback if unavailable. */ }
+  return null;
+}
+
+async function completeWithGrok(prompt: string): Promise<CognitionResult | null> {
+  const runtime = findOpenClawRuntime();
+  if (!runtime) return null;
+  // OpenClaw's model-run capability creates a one-shot, prompt-only request.
+  // It uses the saved xAI subscription auth without exposing the agent's tools,
+  // workspace, transcript, or bundled MCP servers to Scholar.
+  const args = [runtime.entrypoint, "infer", "model", "run", "--gateway", "--agent", "main", "--model", "xai/grok-4.7", "--prompt", prompt, "--json"];
+  return new Promise((resolve) => {
+    const child = spawn(runtime.node, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, shell: false });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const finish = (result: CognitionResult | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      resolve(result);
+    };
+    const timeout = setTimeout(() => {
+      child.kill();
+      finish(null);
+    }, 150_000);
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
+      if (stdout.length > 1_000_000) {
+        child.kill();
+        finish(null);
+      }
+    });
+    child.stderr.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-4_000); });
+    child.on("error", () => finish(null));
+    child.on("close", (code) => {
+      if (code !== 0) {
+        if (stderr.trim()) console.warn(`Grok subscription route unavailable: ${stderr.trim().slice(-500)}`);
+        return finish(null);
+      }
+      try {
+        const data = JSON.parse(stdout) as {
+          outputs?: Array<{ text?: string }>;
+          provider?: string;
+          model?: string;
+          error?: string;
+        };
+        const text = data.outputs?.map((output) => output.text || "").join("\n").trim();
+        finish(text ? { text, provider: data.provider || "xai-oauth", model: data.model || "grok-4.7" } : null);
+      } catch {
+        finish(null);
+      }
+    });
+  });
+}
+
+function redactForExternalModel(text: string): string {
+  return text
+    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[redacted-email]")
+    .replace(/AIza[0-9A-Za-z-_]{16,}/g, "[redacted-api-key]")
+    .replace(/\b(?:sk|rk|pk)-[A-Za-z0-9_-]{20,}\b/g, "[redacted-api-key]");
+}
+
+function isLoopbackLocalEndpoint(): boolean {
+  try {
+    const hostname = new URL(providerEnv.localLlmBaseUrl).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    return hostname === "localhost" || hostname === "::1" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+  } catch {
+    return false;
+  }
 }
 
 export const cognitionRegistry = new CognitionRegistry();
@@ -203,35 +435,41 @@ cognitionRegistry.register({
 
 // 2. Local OpenAI-compatible endpoint (LM Studio, Ollama with the OpenAI
 // shim, or a future CECA/OWM/Hybrid HTTP adapter). No cloud egress.
+async function completeLocal(prompt: string, options?: CognitionOptions): Promise<CognitionResult | null> {
+  if (!isLoopbackLocalEndpoint()) {
+    throw new Error("Local LLM endpoint must use localhost or a loopback IP address");
+  }
+  const model = options?.model || chooseLocalModel(classifyRoutedTask(prompt), await installedLocalModels());
+  const response = await fetch(`${providerEnv.localLlmBaseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${providerEnv.localLlmApiKey}`
+    },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "user", content: prompt }],
+      temperature: options?.temperature ?? 0.3,
+      max_tokens: options?.maxOutputTokens ?? 1200
+    }),
+    signal: AbortSignal.timeout(120000)
+  });
+  if (!response.ok) throw new Error(`Local LLM error: HTTP ${response.status}`);
+  const data = await response.json() as {
+    choices?: Array<{ message?: { content?: string } }>;
+    model?: string;
+  };
+  const output = data.choices?.[0]?.message?.content?.trim();
+  if (!output) return null;
+  return { text: output, provider: "ollama", model: data.model || model };
+}
+
 cognitionRegistry.register({
   id: "local",
   name: "Local LLM (OpenAI-compatible)",
   egress: false,
-  configured: () => true,
-  complete: async (prompt, options) => {
-    const response = await fetch(`${providerEnv.localLlmBaseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${providerEnv.localLlmApiKey}`
-      },
-      body: JSON.stringify({
-        model: providerEnv.localLlmModel,
-        messages: [{ role: "user", content: prompt }],
-        temperature: options?.temperature ?? 0.3,
-        max_tokens: options?.maxOutputTokens ?? 1200
-      }),
-      signal: AbortSignal.timeout(120000)
-    });
-    if (!response.ok) throw new Error(`Local LLM error: HTTP ${response.status}`);
-    const data = await response.json() as {
-      choices?: Array<{ message?: { content?: string } }>;
-      model?: string;
-    };
-    const output = data.choices?.[0]?.message?.content?.trim();
-    if (!output) return null;
-    return { text: output, provider: "local", model: data.model || providerEnv.localLlmModel };
-  }
+  configured: isLoopbackLocalEndpoint,
+  complete: completeLocal
 });
 
 // 3. None — forces the deterministic local fallback everywhere.
@@ -243,15 +481,37 @@ cognitionRegistry.register({
   complete: async () => null
 });
 
+// Auto keeps routine work local. Coding favors Claude Code; open-ended reasoning
+// and creative work favor Grok. Both frontier routes require explicit egress
+// authorization and degrade to the local task-matched model when unavailable.
+cognitionRegistry.register({
+  id: "auto",
+  name: "Automatic Model Orchestrator",
+  egress: false,
+  configured: isLoopbackLocalEndpoint,
+  complete: async (prompt, options, authorization) => {
+    const task = classifyRoutedTask(prompt);
+    if (task !== "routine" && authorization?.remoteAllowed) {
+      const externalPrompt = authorization.externalRedaction === "mask_sensitive" ? redactForExternalModel(prompt) : prompt;
+      const frontier = task === "coding"
+        ? await completeWithClaude(externalPrompt) ?? await completeWithGrok(externalPrompt)
+        : await completeWithGrok(externalPrompt) ?? await completeWithClaude(externalPrompt);
+      if (frontier) return frontier;
+    }
+    return completeLocal(prompt, options);
+  }
+});
+
 const requestedProvider = providerEnv.cognitionProvider;
-if (["gemini", "local", "none"].includes(requestedProvider)) {
+if (["auto", "gemini", "local", "none"].includes(requestedProvider)) {
   cognitionRegistry.setActiveProvider(requestedProvider);
 } else {
-  console.warn(`Unknown RCC_COGNITION_PROVIDER "${requestedProvider}"; using gemini.`);
+  console.warn(`Unknown RCC_COGNITION_PROVIDER "${requestedProvider}"; using automatic orchestration.`);
 }
 
 export const listCognitionProviders = () => cognitionRegistry.listProviders();
 export const setActiveCognitionProvider = (id: string) => cognitionRegistry.setActiveProvider(id);
+export const activeCognitionProviderId = () => cognitionRegistry.activeProvider.id;
 
 export async function callCognition(
   prompt: string,
@@ -259,4 +519,11 @@ export async function callCognition(
   authorization?: CognitionAuthorization
 ): Promise<CognitionResult | null> {
   return cognitionRegistry.complete(prompt, options, authorization);
+}
+
+export async function callLocalCognition(
+  prompt: string,
+  options?: CognitionOptions
+): Promise<CognitionResult | null> {
+  return cognitionRegistry.completeLocal(prompt, options);
 }

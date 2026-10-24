@@ -1,6 +1,7 @@
 import { createAudioOverviewSchema } from "../../shared/contracts";
 import { getProject } from "./projects";
-import { maybeGenerateElevenLabsDialogue, callGemini } from "./providers";
+import { maybeGenerateElevenLabsDialogue } from "./providers";
+import { callCognition } from "./cognition";
 import { passagesForSources } from "./retrieval";
 import {
   approximateBytesForPrompt,
@@ -48,13 +49,14 @@ Host B: ...`;
     control
   );
   const scriptAllowed = canUseProviderEgress(scriptDecision, control);
-  const script = (scriptAllowed
-    ? await callGemini(
+  const scriptResult = scriptAllowed
+    ? await callCognition(
         prepareTextForEgress(prompt, control),
         { temperature: 0.4, maxOutputTokens: 1400 },
-        { allowed: true }
+        { allowed: true, remoteAllowed: scriptDecision.externalAllowed, externalRedaction: control.redaction }
       )
-    : null)
+    : null;
+  const script = scriptResult?.text
     || `Host A: Welcome to the overview for ${project.name}. We have ${passages.length} passages.\nHost B: Let's explore the key ideas.`;
 
   if (parsed.generateAudio) {
@@ -69,15 +71,21 @@ Host B: ...`;
       control
     );
     if (canUseProviderEgress(audioDecision, control)) {
-      return maybeGenerateElevenLabsDialogue(
+      return {
+        ...await maybeGenerateElevenLabsDialogue(
         prepareTextForEgress(script, control),
         parsed.title || project.name,
         { allowed: true }
-      );
+        ),
+        scriptProvider: scriptResult?.provider ?? "local-fallback",
+        scriptModel: scriptResult?.model ?? null
+      };
     }
     return {
       path: null,
       script,
+      scriptProvider: scriptResult?.provider ?? "local-fallback",
+      scriptModel: scriptResult?.model ?? null,
       provider: {
         provider: "script_only",
         status: "blocked",
@@ -89,8 +97,11 @@ Host B: ...`;
   return {
     audioUrl: null,
     script,
+    scriptProvider: scriptResult?.provider ?? "local-fallback",
+    scriptModel: scriptResult?.model ?? null,
     provider: {
-      provider: scriptAllowed ? "gemini_or_local_fallback" : "local-fallback",
+      provider: scriptResult?.provider ?? "local-fallback",
+      model: scriptResult?.model ?? null,
       egressBlocked: !scriptAllowed,
       reason: providerEgressDenialReason(scriptDecision, control)
     }

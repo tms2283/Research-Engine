@@ -1,7 +1,7 @@
 import http from "node:http";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LegalDisclaimer } from "../../client/components/LegalDisclaimer";
 import { FIRST_RUN_CONTRACT, GUIDED_CONTRACT } from "../../shared/deskContract";
 import { sourceCardFacts } from "../../shared/sourceCard";
@@ -15,11 +15,13 @@ import { buildInstrumentReading } from "./instrument";
 import { createProject } from "./projects";
 import { buildResearchPacket } from "./researchPacket";
 import { chatSources, listRetrievalAudits, passagesAnswerQuestion } from "./retrieval";
+import { discoveryRegistry } from "./discoveryRegistry";
 
 describe("utilization hour", () => {
   let handle: TestDbHandle | null = null;
 
   afterEach(() => {
+    vi.restoreAllMocks();
     embeddingRegistry.setActiveProvider("heuristic");
     handle?.cleanup();
     handle = null;
@@ -115,7 +117,7 @@ describe("utilization hour", () => {
       "select decision, provider_id from egress_decisions where project_id = ?"
     ).all(handle.projectId) as Array<{ decision: string; provider_id: string }>;
     expect(denyRows.some((row) => row.decision === "allow")).toBe(false);
-    expect(denyRows.some((row) => row.decision === "deny" && row.provider_id === "gemini")).toBe(true);
+    expect(denyRows.some((row) => row.decision === "deny" && ["gemini", "auto"].includes(row.provider_id))).toBe(true);
 
     const stamp = new Date().toISOString();
     handle.db.prepare("update projects set egress_mode = 'allow_configured_providers' where id = ?").run(handle.projectId);
@@ -182,6 +184,16 @@ describe("utilization hour", () => {
 
   it("runs an external session from the instrument and stops before an unapproved answer", async () => {
     handle = setupTestDb();
+    vi.spyOn(discoveryRegistry, "discover").mockResolvedValue({
+      results: [],
+      diagnostics: {
+        providers: [],
+        coverageGaps: [],
+        redundantRecordCount: 0,
+        uniqueProviderCount: 0,
+        selectedProviderCount: 0
+      }
+    });
     const server = await listen();
     try {
       const tools = await request(server.baseUrl, "GET", "/api/agent/tools");

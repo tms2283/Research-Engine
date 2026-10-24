@@ -10,7 +10,8 @@ import { id, Row, clampText } from "./common";
 import { generateArtifactSchema } from "../../shared/contracts";
 import { passagesForSources, hybridSearch } from "./retrieval";
 import { getResearchCards } from "../researchCards";
-import { callGemini, isProviderCapabilityEnabled } from "./providers";
+import { isProviderCapabilityEnabled } from "./providers";
+import { callCognition } from "./cognition";
 import { validateGrounding } from "../grounding";
 import { getArtifactTemplate, listArtifactTemplates } from "./artifactTemplates";
 import { getProject } from "./projects";
@@ -148,16 +149,16 @@ export async function generateArtifact(input: unknown) {
       control
     );
     const allowed = canUseProviderEgress(decision, control);
-    const geminiContent = allowed
-      ? await callGemini(
+    const generation = allowed
+      ? await callCognition(
           prepareTextForEgress(prompt, control),
           { temperature: 0.28, maxOutputTokens: 1400 },
-          { allowed: true }
+          { allowed: true, remoteAllowed: decision.externalAllowed, externalRedaction: control.redaction }
         )
       : null;
-    if (geminiContent) {
-      content = geminiContent;
-      providerJson = { provider: "gemini", model: "gemini-2.5-flash", fallbackUsed: false };
+    if (generation?.text) {
+      content = generation.text;
+      providerJson = { provider: generation.provider, model: generation.model, fallbackUsed: false };
     } else if (!allowed) {
       providerJson = {
         provider: "local-fallback",

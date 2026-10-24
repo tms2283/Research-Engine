@@ -90,7 +90,7 @@ export function providerStatus() {
   return {
     providerStatusVersion: 1,
     cognition: {
-      activeProviderId: cognitionProviders.find((p) => p.active)?.id ?? "gemini",
+      activeProviderId: cognitionProviders.find((p) => p.active)?.id ?? "auto",
       providers: cognitionProviders
     },
     gemini: {
@@ -181,13 +181,15 @@ export function engineCapabilities(): EngineCapabilityRegistry {
 
 export interface ProviderCallAuthorization {
   allowed: true;
+  remoteAllowed?: boolean;
+  externalRedaction?: "none" | "mask_sensitive";
 }
 
 /**
  * Model-agnostic completion entry point. The name is historical — every
  * generation call site routes through the CognitionRegistry, so the actual
- * model (Gemini, local LLM, deterministic-only) is selected by
- * RCC_COGNITION_PROVIDER without touching callers. See hub/cognition.ts.
+ * model (automatic routing, local LLM, or deterministic-only) is selected by
+ * the cognition registry without a provider choice in the UI. See cognition.ts.
  */
 export async function callGemini(
   prompt: string,
@@ -411,6 +413,12 @@ const DEFAULT_PROVIDER_SETTINGS: Array<{
   { providerId: "gemini", capabilityId: "verification.gemini.independent.v1", enabled: true, settings: { riskLabel: "high" } },
   { providerId: "gemini", capabilityId: "generation.gemini.artifact_builder.v1", enabled: true, settings: { riskLabel: "medium" } },
   { providerId: "gemini", capabilityId: "generation.gemini.audio_script.v1", enabled: true, settings: { riskLabel: "medium" } },
+  { providerId: "auto", capabilityId: "generation.auto.source_chat.v1", enabled: true, settings: { riskLabel: "high" } },
+  { providerId: "auto", capabilityId: "generation.auto.selection_explain.v1", enabled: true, settings: { riskLabel: "high" } },
+  { providerId: "auto", capabilityId: "generation.auto.artifact_builder.v1", enabled: true, settings: { riskLabel: "high" } },
+  { providerId: "auto", capabilityId: "generation.auto.audio_script.v1", enabled: true, settings: { riskLabel: "high" } },
+  { providerId: "auto", capabilityId: "verification.auto.independent.v1", enabled: true, settings: { riskLabel: "high" } },
+  { providerId: "auto", capabilityId: "verification.auto.draft.v1", enabled: true, settings: { riskLabel: "high" } },
   { providerId: "elevenlabs", capabilityId: "tts.elevenlabs.audio_overview_mp3.v1", enabled: true, settings: { riskLabel: "medium" } },
   { providerId: "localFallback", capabilityId: "generation.local.deterministic_explain.v1", enabled: true, settings: { riskLabel: "low" } },
   { providerId: "localFallback", capabilityId: "generation.local.deterministic_artifact.v1", enabled: true, settings: { riskLabel: "low" } },

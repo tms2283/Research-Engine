@@ -13,6 +13,7 @@ import { id, Row, rowPassage } from "./common";
 import { chatSourcesSchema, explainSelectionSchema, hybridSearchSchema } from "../../shared/contracts";
 import { depthInstructionForMode } from "./pedagogy";
 import { callGemini } from "./providers";
+import { activeCognitionProviderId, callCognition } from "./cognition";
 import { embeddingRegistry } from "./embeddingRegistry";
 import { embeddingProviderForProject, vectorSearchPassages } from "./embeddings";
 import { enqueueJob } from "./jobs";
@@ -365,7 +366,7 @@ export async function chatSources(input: unknown) {
     };
     const auditId = recordChatAudit(parsed.projectId, question, parsed.sourceIds ?? [], config, [], grounding, false, "no sources", "local-fallback", "", false);
     return {
-      answer: "**No evidence found** in this project's sources. Add a local text or markdown file, then ask again. Search and provider calls stay off until you approve them.",
+      answer: "**No evidence found** in this project's sources. Add local sources for project-grounded answers; the current public web check is shown separately when available.",
       grounding,
       messageId: id("msg"),
       auditId,
@@ -411,34 +412,44 @@ ${sourceRefs}
 Return markdown with inline citations.`;
 
   const control = resolveEgressControl(parsed.egress);
+  const cognitionProviderId = activeCognitionProviderId();
   const decision = makeEgressDecision(
     getProject(parsed.projectId),
-    "gemini",
-    "generation.gemini.source_chat.v1",
-    "generativelanguage.googleapis.com",
+    cognitionProviderId,
+    cognitionProviderId === "auto" ? "generation.auto.source_chat.v1" : "generation.gemini.source_chat.v1",
+    cognitionProviderId === "local" ? "127.0.0.1" : cognitionProviderId === "gemini" ? "generativelanguage.googleapis.com" : "api.anthropic.com",
     [...new Set(searchResults.map((result) => result.sourceId))],
     searchResults.map((result) => result.passageId),
     approximateBytesForPrompt([prompt]),
     control
   );
   const providerAllowed = canUseProviderEgress(decision, control);
-  const generatedAnswer = providerAllowed
-    ? await callGemini(
-        prepareTextForEgress(prompt, control),
+  const generatedResult = providerAllowed
+    ? await callCognition(
+        prompt,
         { temperature: 0.2, maxOutputTokens: 1200 },
-        { allowed: true }
+        {
+          allowed: true,
+          remoteAllowed: cognitionProviderId === "auto" ? decision.externalAllowed : cognitionProviderId === "gemini",
+          externalRedaction: control.redaction
+        }
       )
     : null;
+  const generatedAnswer = generatedResult?.text ?? null;
   const answer = generatedAnswer || buildFallbackAnswer(question, searchResults);
 
   const groundingHeuristic = validateGrounding(answer, searchResults);
   const semanticGrounding = providerAllowed
     ? await verifyGroundingEntailment(answer, searchResults, {
-        llmVerify: async (verificationPrompt) => callGemini(
-          prepareTextForEgress(verificationPrompt, control),
+        llmVerify: async (verificationPrompt) => callCognition(
+          cognitionProviderId === "gemini" ? prepareTextForEgress(verificationPrompt, control) : verificationPrompt,
           { temperature: 0, maxOutputTokens: 12 },
-          { allowed: true }
-        ),
+          {
+            allowed: true,
+            remoteAllowed: cognitionProviderId === "auto" ? decision.externalAllowed : cognitionProviderId === "gemini",
+            externalRedaction: control.redaction
+          }
+        ).then((result) => result?.text ?? null),
         maximumClaims: 12
       })
     : null;
@@ -488,7 +499,7 @@ Return markdown with inline citations.`;
     grounding,
     !providerAllowed,
     "chat_sources",
-    generatedAnswer ? "gemini" : "local-fallback",
+    generatedResult?.provider ?? "local-fallback",
     providerEgressDenialReason(decision, control),
     true
   );
@@ -498,7 +509,9 @@ Return markdown with inline citations.`;
     grounding,
     messageId: id("msg"),
     auditId,
-    related: searchResults
+    related: searchResults,
+    provider: generatedResult?.provider ?? "local-fallback",
+    model: generatedResult?.model ?? null
   };
 }
 
@@ -596,26 +609,32 @@ ${context ? `Context: ${context}` : ""}
 Return clear markdown explanation. For deeper levels include limitations or open questions.`;
 
   const control = resolveEgressControl(parsed.egress);
+  const cognitionProviderId = activeCognitionProviderId();
   const decision = makeEgressDecision(
     getProject(parsed.projectId),
-    "gemini",
-    "generation.gemini.selection_explain.v1",
-    "generativelanguage.googleapis.com",
+    cognitionProviderId,
+    cognitionProviderId === "auto" ? "generation.auto.selection_explain.v1" : "generation.gemini.selection_explain.v1",
+    cognitionProviderId === "local" ? "127.0.0.1" : cognitionProviderId === "gemini" ? "generativelanguage.googleapis.com" : "api.anthropic.com",
     [],
     [],
     approximateBytesForPrompt([prompt]),
     control
   );
   const allowed = canUseProviderEgress(decision, control);
-  const explanation = (allowed
-    ? await callGemini(
-        prepareTextForEgress(prompt, control),
+  const explanationResult = allowed
+    ? await callCognition(
+        prompt,
         { temperature: 0.3, maxOutputTokens: 800 },
-        { allowed: true }
+        {
+          allowed: true,
+          remoteAllowed: cognitionProviderId === "auto" ? decision.externalAllowed : cognitionProviderId === "gemini",
+          externalRedaction: control.redaction
+        }
       )
-    : null) || `## Local explanation\n\n${text}\n\nExternal synthesis was not used${providerEgressDenialReason(decision, control) ? `: ${providerEgressDenialReason(decision, control)}` : "."}`;
+    : null;
+  const explanation = explanationResult?.text || `## Local explanation\n\n${text}\n\nExternal synthesis was not used${providerEgressDenialReason(decision, control) ? `: ${providerEgressDenialReason(decision, control)}` : "."}`;
 
-  return { explanation, provider: allowed ? "gemini_or_local_fallback" : "local-fallback" };
+  return { explanation, provider: explanationResult?.provider ?? "local-fallback", model: explanationResult?.model ?? null };
 }
 
 export async function defineTerm(input: { text?: string; context?: string }) {

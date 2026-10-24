@@ -266,8 +266,11 @@ function buildInsightPrompt(
   ].join("\n");
 }
 
-function extractHypotheses(markdown: string): InsightHypothesis[] {
-  const section = markdown.split(/#{1,3}\s*5\.?\s*Breakthrough Hypotheses/i)[1]?.split(/#{1,3}\s*6\./i)[0] || "";
+export function extractHypotheses(markdown: string): InsightHypothesis[] {
+  const byHeading = markdown.split(/#{1,3}\s*(?:5\.?\s*)?Breakthrough Hypotheses/i);
+  const byNumber = markdown.split(/(?:^|\n)\s*5\.?\s*Breakthrough Hypotheses\s*(?:\n|$)/i);
+  const raw = (byHeading.length > 1 ? byHeading[1] : byNumber.length > 1 ? byNumber[1] : "") || "";
+  const section = raw.split(/#{1,3}\s*(?:6\.|Evidence Gaps)/i)[0] || "";
   const blocks = section.split(/\n(?=\d+\.|\-)/).filter((block) => block.trim().length > 20);
   return blocks.slice(0, 6).map((block) => {
     const refs = [...block.matchAll(/\[S(\d+)\]/g)].map((match) => `S${match[1]}`);
@@ -378,7 +381,7 @@ export async function runInsightSynthesis(input: unknown): Promise<InsightReport
     ? await callCognition(
         prepareTextForEgress(prompt, control),
         { temperature: mode === "breakthrough" ? 0.45 : 0.32, maxOutputTokens: 2800 },
-        { allowed: true }
+        { allowed: true, remoteAllowed: decision.externalAllowed, externalRedaction: control.redaction }
       )
     : null;
   const markdown = generation?.text
@@ -390,7 +393,7 @@ export async function runInsightSynthesis(input: unknown): Promise<InsightReport
       llmVerify: async (verificationPrompt) => callGemini(
           prepareTextForEgress(verificationPrompt, control),
           { temperature: 0, maxOutputTokens: 12 },
-          { allowed: true }
+          { allowed: true, remoteAllowed: false, externalRedaction: control.redaction }
         ),
       maximumClaims: 16
     })

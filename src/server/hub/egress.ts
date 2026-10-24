@@ -1,4 +1,5 @@
 import { getDb, json, nowIso, parseJson } from "../db/index";
+import { providerEnv } from "../config";
 import { upsertProviderSettingSchema } from "../../shared/contracts";
 import {
   EgressControl,
@@ -25,6 +26,7 @@ export interface ProviderEgressDecision {
   capabilityId: string;
   allowed: boolean;
   requiresApproval: boolean;
+  externalAllowed?: boolean;
   reason?: string;
 }
 
@@ -40,7 +42,7 @@ export function resolveEgressControl(input?: EgressControl): ResolvedEgressContr
   };
 }
 
-function recordEgressDecision(
+export function recordEgressDecision(
   projectId: string,
   providerId: string,
   destinationHost: string,
@@ -64,14 +66,49 @@ function recordEgressDecision(
 
 export function makeEgressDecision(
   project: Project,
-  providerId: string,
-  capabilityId: string,
+  requestedProviderId: string,
+  requestedCapabilityId: string,
   destinationHost: string,
   sourceIds: string[],
   passageIds: string[],
   byteCount: number,
   control?: ResolvedEgressControl
 ): ProviderEgressDecision {
+  // Legacy callers name Gemini because the historical route was hard-coded.
+  // With automatic cognition enabled, preserve their gate while attributing
+  // approval to the router that selects the actual remote provider.
+  const automaticRoute = requestedProviderId === "gemini"
+    && requestedCapabilityId.startsWith("generation.")
+    && providerEnv.cognitionProvider === "auto";
+  const providerId = automaticRoute ? "auto" : requestedProviderId;
+  const capabilityId = automaticRoute
+    ? requestedCapabilityId.replace(/\.gemini\./, ".auto.")
+    : requestedCapabilityId;
+  if (automaticRoute) destinationHost = "model-router";
+
+  // Local inference stays on this machine, so a project's external-egress
+  // setting and cloud-provider approval must not disable it.
+  if (providerId === "local" || providerId === "none") {
+    recordEgressDecision(project.id, providerId, destinationHost, byteCount, "allow");
+    return { providerId, capabilityId, allowed: true, requiresApproval: false };
+  }
+
+  if (providerId === "auto") {
+    const capabilityEnabled = isProviderCapabilityEnabled(project.id, providerId, capabilityId);
+    const externalAllowed = capabilityEnabled
+      && project.egressMode === "allow_configured_providers"
+      && control?.approved === true;
+    recordEgressDecision(project.id, providerId, destinationHost || "model-router", byteCount, externalAllowed ? "allow" : "deny");
+    return {
+      providerId,
+      capabilityId,
+      allowed: true,
+      requiresApproval: false,
+      externalAllowed,
+      reason: externalAllowed ? undefined : "Automatic routing is staying local because external-provider approval is unavailable"
+    };
+  }
+
   const isEnabled = isProviderCapabilityEnabled(project.id, providerId, capabilityId);
 
   if (!isEnabled) {
@@ -101,6 +138,7 @@ export function makeEgressDecision(
 
 export function canUseProviderEgress(decision: ProviderEgressDecision, control: ResolvedEgressControl): boolean {
   if (!decision.allowed) return false;
+  if (decision.externalAllowed !== undefined) return decision.externalAllowed;
   return !decision.requiresApproval || control.approved;
 }
 
@@ -109,6 +147,9 @@ export function providerEgressDenialReason(
   control: ResolvedEgressControl
 ): string | undefined {
   if (!decision.allowed) return decision.reason || "Provider egress is denied";
+  if (decision.externalAllowed !== undefined && !decision.externalAllowed) {
+    return decision.reason || "Automatic routing is staying local because external-provider approval is unavailable";
+  }
   if (decision.requiresApproval && !control.approved) return "This provider action requires explicit approval";
   return undefined;
 }

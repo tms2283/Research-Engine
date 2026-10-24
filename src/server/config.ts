@@ -35,12 +35,10 @@ export const providerEnv = {
   openaiApiKey: process.env.OPENAI_API_KEY || "",
   openaiBaseUrl: process.env.OPENAI_BASE_URL || "https://api.openai.com/v1",
   openaiModel: process.env.OPENAI_MODEL || "gpt-4.1-mini",
-  // Cognition (text generation) provider selection. Default "gemini" preserves
-  // prior behavior. "local" routes to an OpenAI-compatible endpoint (e.g. LM Studio,
-  // or a future CECA/OWM/Hybrid adapter) with no cloud egress. "none" forces the
-  // deterministic local fallback everywhere.
-  cognitionProvider: (process.env.RCC_COGNITION_PROVIDER || "gemini").trim().toLowerCase(),
-  localLlmBaseUrl: (process.env.RCC_LOCAL_LLM_URL || "http://localhost:1234/v1").replace(/\/$/, ""),
+  // Automatic task routing is the default. The environment variable is
+  // intentionally not required: users should not have to choose a provider.
+  cognitionProvider: "auto",
+  localLlmBaseUrl: (process.env.RCC_LOCAL_LLM_URL || "http://127.0.0.1:11434/v1").replace(/\/$/, ""),
   localLlmModel: process.env.RCC_LOCAL_LLM_MODEL || "local-model",
   localLlmApiKey: process.env.RCC_LOCAL_LLM_API_KEY || "not-needed",
   exaApiKey: process.env.EXA_API_KEY || "",

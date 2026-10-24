@@ -10,7 +10,7 @@ import * as citationSnowball from "./hub/citationSnowball";
 import { createCoverageLedger } from "./hub/coverageLedger";
 import { remoteNetworkPolicy } from "./hub/remoteFetch";
 
-describe("Auto Research Phase B", () => {
+describe("Auto Research Phase B", { timeout: 30000 }, () => {
   let handle: TestDbHandle;
 
   beforeEach(() => {

@@ -376,10 +376,10 @@ export function SettingsSurface({
             <label className="settings-field">
               <span>Egress Mode</span>
               <select value={egressMode} onChange={(e) => setEgressMode(e.target.value as EgressMode)}>
-                <option value="local_only">Local Only (No provider calls)</option>
+                <option value="local_only">Local Only (Block external providers)</option>
                 <option value="allow_configured_providers">Allow Configured Providers</option>
               </select>
-              <p className="field-hint">Controls when and how data is sent to external LLMs and search engines.</p>
+              <p className="field-hint">Local model inference stays on this device. This setting controls external LLMs and search engines.</p>
             </label>
           </div>
         </section>
@@ -480,7 +480,7 @@ export function SettingsSurface({
 
         <section className="settings-section">
           <h2>Embedding Provider</h2>
-          <p className="field-hint">Controls vector search for grounded Q&amp;A. Heuristic works offline; Gemini or LM Studio improve quality.</p>
+          <p className="field-hint">Controls local vector search over project sources. Question chat separately checks current public sources using only a sanitized question; sending private passages to a model follows project egress controls.</p>
           <div className="provider-list">
             {embeddingProviders.map((provider) => (
               <div key={provider.id} className={`provider-card ${provider.active ? "active" : ""}`}>
@@ -502,7 +502,7 @@ export function SettingsSurface({
         <section className="settings-section">
           <h2>Cognition &amp; Acquisition</h2>
           <p className="field-hint">
-            Text generation provider is selected via <code>RCC_COGNITION_PROVIDER</code> (gemini / local / none).
+            No provider choice is needed. Routine work is routed to an installed local model; complex coding, reasoning, and creative tasks can escalate to Claude Code when external egress is allowed and approved.
             OmniDL capture uses the Acquisition Broker contract.
           </p>
           {providers?.cognition && (
