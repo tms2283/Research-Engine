@@ -34,6 +34,16 @@ npm run start:local-prod
 This runs a production build, starts the API, and serves the built UI from the same process at `http://127.0.0.1:8787`.  
 Use `RCC_DATA_DIR` in `.env` to place data in a custom location.
 
+## Paradigm Quick Launch
+
+**Paradigm** is the name of the local AI system; the Research Workbench remains its dashboard and research surface. Once installed, launch the current production build from any new PowerShell window with:
+
+```powershell
+paradigm
+```
+
+The `Paradigm` desktop shortcut runs the same launcher. It starts the local API/UI if needed, checks `/api/health`, then opens the dashboard in an app-style browser window. To rebuild after changing the app, run `npm run package` from this folder.
+
 ## Project layout
 
 ```
