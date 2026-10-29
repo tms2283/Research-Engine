@@ -179,7 +179,7 @@ function geminiApiKeys(): string[] {
 
 type RoutedTask = "routine" | "coding" | "reasoning" | "creative";
 
-function classifyRoutedTask(prompt: string): RoutedTask {
+export function classifyRoutedTask(prompt: string): RoutedTask {
   const taskText = prompt.split(/\n(?:Passages|Sources):/i, 1)[0] ?? prompt;
   const head = taskText.slice(0, 1800).toLowerCase();
   if (/\b(refactor|implement|debug|fix the bug|write code|coding task|repository|codebase|typescript|python|compile|migration|api endpoint|architecture review|ship this feature|change the code)\b/.test(head)
@@ -244,7 +244,7 @@ function findClaudeExecutable(): string | null {
   return null;
 }
 
-async function completeWithClaude(prompt: string): Promise<CognitionResult | null> {
+export async function completeWithClaude(prompt: string): Promise<CognitionResult | null> {
   const executable = findClaudeExecutable();
   if (!executable) return null;
   // The CLI is used as a text model only: no tools, no persisted session,
@@ -315,7 +315,7 @@ function findOpenClawRuntime(): { node: string; entrypoint: string } | null {
   return null;
 }
 
-async function completeWithGrok(prompt: string): Promise<CognitionResult | null> {
+export async function completeWithGrok(prompt: string): Promise<CognitionResult | null> {
   const runtime = findOpenClawRuntime();
   if (!runtime) return null;
   // OpenClaw's model-run capability creates a one-shot, prompt-only request.
@@ -435,7 +435,7 @@ cognitionRegistry.register({
 
 // 2. Local OpenAI-compatible endpoint (LM Studio, Ollama with the OpenAI
 // shim, or a future CECA/OWM/Hybrid HTTP adapter). No cloud egress.
-async function completeLocal(prompt: string, options?: CognitionOptions): Promise<CognitionResult | null> {
+export async function completeLocal(prompt: string, options?: CognitionOptions): Promise<CognitionResult | null> {
   if (!isLoopbackLocalEndpoint()) {
     throw new Error("Local LLM endpoint must use localhost or a loopback IP address");
   }

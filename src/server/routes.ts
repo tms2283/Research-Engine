@@ -26,6 +26,7 @@ import {
 } from "./hub/researchLines";
 import { castRoomVote, getProjectRoom, getRoomTurn, listRoomTurns, postRoomTurn } from "./hub/projectRoom";
 import { askSubscription } from "./hub/subscriptionAsk";
+import { routeSourceFree, SourceFreeRejected } from "./hub/sourceFreeRoute";
 import { discoverQuestionSources } from "./hub/questionResearch";
 import { buildAgentOpenApi } from "./hub/agentOpenApi";
 import { closeStructuralGap } from "./hub/gapClose";
@@ -507,6 +508,21 @@ apiRouter.get("/academic/obscure-tiers", (_req, res) => asyncRoute(async () => l
 apiRouter.post("/academic/obscure-discovery", (req, res) => asyncRoute(async () => discoverObscureAcademicSources(req.body), res));
 
 // Intelligence (real LLM-backed for best quality)
+apiRouter.post("/cognition/source-free", (req, res) => {
+  void (async () => {
+    try {
+      res.json(await routeSourceFree(req.body));
+    } catch (error) {
+      if (error instanceof SourceFreeRejected) {
+        res.status(400).json({ message: error.message });
+        return;
+      }
+      console.error(error);
+      const message = error instanceof Error ? error.message : "Internal server error";
+      res.status(500).json({ message });
+    }
+  })();
+});
 apiRouter.post("/projects/:id/ask", (req, res) => asyncRoute(async () => chatSourcesWithCurrentWeb({ ...req.body, projectId: req.params.id }), res));
 apiRouter.post("/projects/:id/concierge", (req, res) => asyncRoute(async () => orchestrateConcierge({ ...req.body, projectId: req.params.id }), res));
 apiRouter.get("/integrations/acquisition/health", (_req, res) => asyncRoute(async () => probeAcquisitionBroker(), res));
