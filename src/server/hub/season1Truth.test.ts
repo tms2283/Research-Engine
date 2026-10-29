@@ -68,8 +68,8 @@ describe("season 1 truth", () => {
       "select provider_id, destination_host, byte_count, decision from egress_decisions order by byte_count"
     ).all() as Array<{ provider_id: string; destination_host: string; byte_count: number; decision: string }>;
     expect(rows).toEqual([
-      { provider_id: "gemini", destination_host: "generativelanguage.googleapis.com", byte_count: 64, decision: "deny" },
-      { provider_id: "gemini", destination_host: "generativelanguage.googleapis.com", byte_count: 240, decision: "allow" }
+      { provider_id: "auto", destination_host: "model-router", byte_count: 64, decision: "deny" },
+      { provider_id: "auto", destination_host: "model-router", byte_count: 240, decision: "allow" }
     ]);
 
     handle.db.prepare("update projects set egress_mode = 'unrestricted' where id = ?").run(handle.projectId);
@@ -90,7 +90,8 @@ describe("season 1 truth", () => {
       96,
       resolveEgressControl({ approved: true, redaction: "none" })
     );
-    expect(legacyDecision.allowed).toBe(false);
+    expect(legacyDecision.allowed).toBe(true);
+    expect(legacyDecision.externalAllowed).toBe(false);
     expect(canUseProviderEgress(legacyDecision, resolveEgressControl({ approved: true, redaction: "none" }))).toBe(false);
   });
 

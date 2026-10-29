@@ -56,4 +56,10 @@ Deleted duplicate Scholar trees (2026-06-27):
 
 ---
 
+## Completeness rule
+
+Track A research is unbounded once the core workbench is verified and sufficiently complete.
+
+Track B stays outside this repository. The sentence above is the completeness rule for research inside Track A. It does not say the workbench is already complete.
+
 *For ecosystem-wide context (including parked Track B), see `L:\AIS\HANDOFF.md` — but Scholar agents should treat this file as the execution boundary.*

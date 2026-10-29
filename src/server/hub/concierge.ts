@@ -5,6 +5,7 @@ import {
   ConciergeTurn,
   ConciergeWebResearch,
   CoverageReport,
+  EgressControl,
   GroundingReport,
   SearchResult
 } from "../../shared/types";
@@ -14,6 +15,12 @@ import { chatSources } from "./retrieval";
 import { generateAutoResearchOutline } from "./autoResearch";
 import { runInsightSynthesis } from "./insightEngine";
 import { callCognition, callLocalCognition, cognitionRegistry } from "./cognition";
+import {
+  approximateBytesForPrompt,
+  makeEgressDecision,
+  resolveEgressControl
+} from "./egress";
+import { getProject } from "./projects";
 import { discoverQuestionSources } from "./questionResearch";
 import { validateGrounding } from "../grounding";
 import { probeAcquisitionBroker } from "./acquisitionBroker";
@@ -169,7 +176,9 @@ export async function chatSourcesWithCurrentWeb(input: unknown) {
   const noEvidence = result.grounding?.warnings?.some((warning) =>
     warning === "answer_no_evidence" || warning === "not_in_sources"
   ) ?? false;
-  const synthesis = noEvidence ? await synthesizeFromPublicWeb(parsed.question, webResearch) : undefined;
+  const synthesis = noEvidence
+    ? await synthesizeFromPublicWeb(parsed.projectId, parsed.question, webResearch, parsed.egress)
+    : undefined;
   const localComparison = !noEvidence
     ? await compareProjectToWeb(parsed.question, result.related ?? [], webResearch)
     : undefined;
@@ -233,7 +242,7 @@ async function runConciergeOrchestration(
       });
       const covered = Object.values(generated.coverage).filter((score) => score > 0).length;
       markTier(coverage, "local", covered, `${covered}/${generated.outline.nodes.length} outline sections already have local coverage`);
-      const webSynthesis = await synthesizeFromPublicWeb(topic, webResearch);
+      const webSynthesis = await synthesizeFromPublicWeb(parsed.projectId, topic, webResearch, parsed.egress);
       // Probe OmniDL availability for honesty — do not claim capture was searched.
       await annotateOmnidlCoverage(coverage);
       // Deterministic plan text assembled from the outline — labeled as a
@@ -289,7 +298,7 @@ async function runConciergeOrchestration(
       });
       markTier(coverage, "local", report.passages.length);
       if (report.passages.length === 0) {
-        const withWebAnswer = await synthesizeFromPublicWeb(text, webResearch);
+        const withWebAnswer = await synthesizeFromPublicWeb(parsed.projectId, text, webResearch, parsed.egress);
         return {
           ...refusalTurn(turnBase, "compare", steps, coverage, "No project evidence found for this comparison.", [
           "Run deeper research on both topics first.",
@@ -485,8 +494,10 @@ function webCoverageNote(research: ConciergeWebResearch): string {
 }
 
 async function synthesizeFromPublicWeb(
+  projectId: string,
   question: string,
-  research: ConciergeWebResearch
+  research: ConciergeWebResearch,
+  egress?: EgressControl
 ): Promise<NonNullable<ConciergeWebResearch["synthesis"]> | null> {
   if (research.status !== "sources_found" || research.results.length === 0) return null;
   const sources = research.results.slice(0, 8);
@@ -504,10 +515,22 @@ async function synthesizeFromPublicWeb(
     "Public search results:",
     sourceText
   ].join("\n");
+  const project = getProject(projectId);
+  const control = resolveEgressControl(egress);
+  const decision = makeEgressDecision(
+    project,
+    "auto",
+    "generation.auto.source_chat.v1",
+    "model-router",
+    [],
+    [],
+    approximateBytesForPrompt([prompt]),
+    control
+  );
   const result = await callCognition(prompt, { temperature: 0.2, maxOutputTokens: 1_200 }, {
     allowed: true,
-    remoteAllowed: true,
-    externalRedaction: "mask_sensitive"
+    remoteAllowed: decision.externalAllowed === true,
+    externalRedaction: control.redaction
   });
   if (!result?.text.trim()) return null;
 

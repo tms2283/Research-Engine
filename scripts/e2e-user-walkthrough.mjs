@@ -63,6 +63,9 @@ async function navigateToSurface(page, surface) {
   if (primary) {
     await page.getByRole("navigation", { name: /Workbench sections/i }).getByRole("button", { name: new RegExp(`^${primary}$`, "i") }).click();
   } else {
+    if (surface === "settings") {
+      await page.getByRole("button", { name: /^Settings$/i }).click();
+    } else {
     const secondary = secondarySurfaceLabels[surface];
     if (secondary) {
       await page.getByRole("button", { name: /^More$/i }).click();
@@ -72,6 +75,7 @@ async function navigateToSurface(page, surface) {
         window.location.hash = hash;
         window.dispatchEvent(new HashChangeEvent("hashchange"));
       }, surface);
+    }
     }
   }
   await page.waitForSelector(
@@ -163,10 +167,14 @@ async function main() {
     await dismissResearchGuideIfVisible(page);
 
     await page.getByRole("button", { name: /^More$/i }).click();
-    await page.getByRole("menuitem", { name: /^Settings$/i }).click();
+    await page.getByRole("menuitem", { name: /^Reader$/i }).click();
     await page.waitForTimeout(800);
-    const moreNavTitle = (await page.locator(".settings-surface h1").textContent().catch(() => ""))?.trim() ?? "";
-    log(/System & Project Settings/i.test(moreNavTitle) ? "PASS" : "FAIL", "More menu nav", moreNavTitle || "(empty)");
+    const moreNavTitle = (await page.locator(".surface-toolbar h1, .center-surface h1").first().textContent().catch(() => ""))?.trim() ?? "";
+    log(moreNavTitle.length > 0 ? "PASS" : "FAIL", "More menu nav", moreNavTitle || "(empty)");
+    await page.getByRole("button", { name: /^Settings$/i }).click();
+    await page.waitForTimeout(800);
+    const settingsTitle = (await page.locator(".settings-surface h1").textContent().catch(() => ""))?.trim() ?? "";
+    log(/System & Project Settings/i.test(settingsTitle) ? "PASS" : "FAIL", "Settings button", settingsTitle || "(empty)");
     await page.getByRole("button", { name: /^Notebook$/i }).click();
     await page.waitForTimeout(500);
 

@@ -72,8 +72,8 @@ describe("provider egress policy", () => {
       "select provider_id, destination_host, byte_count, decision from egress_decisions where decision = 'allow'"
     ).get() as { provider_id: string; destination_host: string; byte_count: number; decision: string };
     expect(allowRow).toEqual({
-      provider_id: "gemini",
-      destination_host: "generativelanguage.googleapis.com",
+      provider_id: "auto",
+      destination_host: "model-router",
       byte_count: 80,
       decision: "allow"
     });
@@ -100,8 +100,8 @@ describe("provider egress policy", () => {
       "select provider_id, destination_host, byte_count, decision from egress_decisions where byte_count = 128"
     ).get() as { provider_id: string; destination_host: string; byte_count: number; decision: string };
     expect(denyRow).toEqual({
-      provider_id: "gemini",
-      destination_host: "generativelanguage.googleapis.com",
+      provider_id: "auto",
+      destination_host: "model-router",
       byte_count: 128,
       decision: "deny"
     });

@@ -156,7 +156,34 @@ describe("orchestrateConcierge", () => {
     expect(turn.webResearch?.synthesis?.text).toContain("[W1]");
     expect(turn.webResearch?.synthesis?.grounding.warnings).toContain("public_search_snippets_not_independently_verified");
     const publicSynthesisCall = complete.mock.calls.find(([prompt]) => prompt.includes("Public search results:"));
+    expect(publicSynthesisCall?.[2]).toMatchObject({ allowed: true, remoteAllowed: false });
+    const decisions = handle.db.prepare(
+      "select decision from egress_decisions where project_id = ?"
+    ).all(handle.projectId) as Array<{ decision: string }>;
+    expect(decisions.some((row) => row.decision === "deny")).toBe(true);
+  });
+
+  it("sends a public web synthesis off-machine only after the project egress decision allows it", async () => {
+    handle.db.prepare("update projects set egress_mode = 'allow_configured_providers' where id = ?").run(handle.projectId);
+    stubPublicWebResult();
+    const complete = vi.spyOn(cognitionRegistry, "complete").mockResolvedValue({
+      text: "The current public source reports a new finding [W1].",
+      provider: "test-provider",
+      model: "test-model"
+    });
+
+    await orchestrateConcierge({
+      projectId: handle.projectId,
+      input: "What is the current research?",
+      egress: { approved: true, redaction: "mask_sensitive" }
+    });
+
+    const publicSynthesisCall = complete.mock.calls.find(([prompt]) => prompt.includes("Public search results:"));
     expect(publicSynthesisCall?.[2]).toMatchObject({ allowed: true, remoteAllowed: true });
+    const decisions = handle.db.prepare(
+      "select decision from egress_decisions where project_id = ?"
+    ).all(handle.projectId) as Array<{ decision: string }>;
+    expect(decisions.some((row) => row.decision === "allow")).toBe(true);
   });
 
   it("compares private project passages with current web evidence only through the local provider", async () => {
@@ -184,8 +211,7 @@ describe("orchestrateConcierge", () => {
     });
 
     const callsContainingPrivateEvidence = complete.mock.calls.filter(([prompt]) => prompt.includes(privatePassage));
-    expect(callsContainingPrivateEvidence.length).toBeGreaterThan(0);
-    expect(callsContainingPrivateEvidence.every(([, , authorization]) => authorization?.remoteAllowed !== true)).toBe(true);
+    expect(callsContainingPrivateEvidence).toEqual([]);
     expect(turn.webResearch?.localComparison).toMatchObject({ status: "proposal", model: "local-test" });
     expect(completeLocal).toHaveBeenCalledTimes(1);
   });

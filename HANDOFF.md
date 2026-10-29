@@ -1,5 +1,17 @@
 # Research Workbench v2 — HANDOFF
 
+## 2026-10-29 — public synthesis follows the egress decision, and a current browser walk
+
+Public web synthesis calls `makeEgressDecision` before a remote cognition call. `remoteAllowed` is true only when that decision sets `externalAllowed`. A `local_only` project records a deny and stays on this machine. `allow_configured_providers` sends the call outward only when the control is `approved: true`.
+
+`npm test`: **119 files / 595 tests**, exit 0, on 2026-10-29. `npm run lint`, `npm run build`, and `npm run check:bundle` exited 0. Bundle totals stayed inside the existing budget (JS 858.5KB of 900KB, CSS 85.6KB of 88KB, largest chunk 431.4KB of 500KB).
+
+`npm run qa:e2e` against `http://127.0.0.1:8787` with headless Chromium: **57 passed, 0 warnings, 0 failed**, exit 0. Settings is the top-bar button. More opens Reader. The walk used the existing local projects and did not wipe `.rcc-data`. The server was stopped afterward.
+
+Loopback surfaces in `src/server/gateSurfaces.test.ts`, inside that same suite: `GET /api/health` returns status ok and a semver version; `POST /api/ais/define` with an empty body returns 200 and a definition string; `POST /api/pop/capture` with an empty body is rejected; an untrusted Host returns 403 `untrusted_host`. `releaseDrills.test.ts` round-trips SQLite through backup and restore in a temp directory and does not overwrite the live `.rcc-data`.
+
+The 2026-07-29 snapshot and the 2026-10-06 hour still have no browser pass on record. Those older sentences keep that fact. This section is the current walk.
+
 ## 2026-10-19 — web-first Q&A and local learned state
 
 “Local” means the graph, source library, continuity book, and inference run on this PC; factual questions still get a sanitized, question-only public web/academic search by default. Scholar’s `/projects/:id/ask` and Concierge now share that path. Notebook and Concierge show the search status, source links, snippet-based summary when the project has no matching evidence, and an on-device comparison when relevant private passages exist. Search-result discovery/ingestion and sending private passages to external models remain governed by project egress controls.
@@ -32,17 +44,17 @@ The shortcut now runs `L:\AIS\schmoco-research-engine\v2\scripts\launcher.ps1`. 
 
 Leave this section intact. It records the tree before Season 1 edits.
 
-Canonical code is `L:\AIS\schmoco-research-engine\v2`. The Instrument is already in the tree: the same next move for the person and the agent, and the search is never complete. The last suite was 109 files / 546 tests. The browser was not walked. HEAD was still `5b179d9` (2026-07-29) with August Claim/Concierge/epistemic work and the Instrument uncommitted. Season 1 items 1–6 were still open, including live `unrestricted` and the detector routes.
+Canonical code is `L:\AIS\schmoco-research-engine\v2`. The Instrument is already in the tree: the same next move for the person and the agent, and the search is never complete. The last suite was 109 files / 546 tests. That 2026-07-29 snapshot has no browser pass on record. HEAD was still `5b179d9` (2026-07-29) with August Claim/Concierge/epistemic work and the Instrument uncommitted. Season 1 items 1–6 were still open, including live `unrestricted` and the detector routes.
 
 ## Current state — 2026-10-06
 
 Season 1 (truth) is in this tree. `unrestricted` is not a product egress mode. `local_only` stays the default. `allow_configured_providers` is the only mode that may send source text, and only to a configured provider when that call is approved. Each such call stores a decision row with provider, host, byte count, and allow or deny. A stored legacy `unrestricted` value does not grant egress. Detector routes are unmounted. New ingests store `sha256:` beside the legacy hash. Heuristic embeddings and the legacy fingerprint are labeled `heuristic`. Switching projects does not return the previous project's passages.
 
-Post-change `npm test`: **110 files / 552 tests**, exit 0, on 2026-10-06. The browser was not re-run.
+Post-change `npm test`: **110 files / 552 tests**, exit 0, on 2026-10-06. That suite has no browser pass on record.
 
 Thinking panel, same day, after that suite: a question maps to a closed set of methods. Each prompt lens is its own artifact. A missing required heading means that angle did not run. Adjudication stays `unresolved` and `not_run`. Depth is a presentation rendered after the panel. Breakthrough mode is delegated to its existing pathway. Native scientific methods are not imitated. The dialectic protocol is three passes: thesis, antithesis, then synthesis. Skeptic runs red team, structurer runs first principles, visualizer runs the topology scan, and the synthesizer runs the panel.
 
-Utilization hour and Claim week, same day: an unanswered question returns `not_in_sources` instead of a cited summary. The notebook shows the disclaimer, why-this-answer, and a local packet. Insight runs one artifact per selected method. The six-role screen is a fixed script; an outside caller starts at `get_instrument`. Claim week uses the existing epistemic rows. Replay ablation (N29) stays flagged. `npm test`: **113 files / 567 tests**, exit 0. `npm run lint` and `npm run build` exited 0. The browser was not re-run. The desktop and narrow visual pass was not done. The walk is `docs/HOUR_WALK.md`.
+Utilization hour and Claim week, same day: an unanswered question returns `not_in_sources` instead of a cited summary. The notebook shows the disclaimer, why-this-answer, and a local packet. Insight runs one artifact per selected method. The six-role screen is a fixed script; an outside caller starts at `get_instrument`. Claim week uses the existing epistemic rows. Replay ablation (N29) stays flagged. `npm test`: **113 files / 567 tests**, exit 0. `npm run lint` and `npm run build` exited 0. That hour has no browser pass on record. The desktop and narrow visual pass was not done. The walk is `docs/HOUR_WALK.md`.
 
 July 18 / 248 tests, and the conflicting 534-vs-546 counts, are history. The compact section above is the pre-work snapshot.
 
