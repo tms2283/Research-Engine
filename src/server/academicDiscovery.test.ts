@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ACADEMIC_DISCOVERY_SOURCES,
   EXCLUDED_ACADEMIC_SOURCES,
@@ -496,7 +496,13 @@ describe("academic discovery normalization", () => {
     expect(resolveAcademicProviderSelection(["crossref", "arxiv"]).map((provider) => provider.id)).toEqual(["crossref", "arxiv"]);
     expect(resolveAcademicProviderSelection(["openalex"]).map((provider) => provider.source.requiresManualSetup)).toEqual([true]);
     expect(resolveAcademicProviderSelection(undefined).map((provider) => provider.id)).toEqual(ACADEMIC_DISCOVERY_SOURCES.map((source) => source.id));
-    expect(() => resolveAcademicProviderSelection(["crossref", "not-real"])).toThrow(/Unknown academic source id: not-real/);
+    // Unknown ids are skipped with a warning so one bad id cannot take down the whole academic index.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(resolveAcademicProviderSelection(["crossref", "not-real"]).map((provider) => provider.id)).toEqual(["crossref"]);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Skipping unknown academic source id: not-real/));
+    // When nothing valid is left, failing loudly is still correct.
+    expect(() => resolveAcademicProviderSelection(["not-real"])).toThrow(/Unknown academic source id: not-real/);
+    warn.mockRestore();
   });
 
   it("builds diagnostics for provider failures, low diversity, and redundant records", () => {

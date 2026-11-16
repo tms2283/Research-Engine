@@ -27,10 +27,9 @@ const QUESTION_ACADEMIC_INDICES = [
   "pubmed",
   "semanticscholar",
   "doaj",
-  "openalex",
-  "core",
-  "dimensions",
-  "base"
+  "openalex"
+  // core, dimensions and base need accounts/API keys and have no fetchers; listing them
+  // used to make the whole academic index fail with "Unknown academic source id".
 ];
 
 function searchQueryFromQuestion(question: string): string {

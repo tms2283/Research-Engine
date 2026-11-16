@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { discoveryRegistry } from "./discoveryRegistry";
+import { resolveAcademicProviderSelection } from "../academicDiscovery";
 import { discoverQuestionSources } from "./questionResearch";
 
 describe("discoverQuestionSources", () => {
@@ -33,5 +34,18 @@ describe("discoverQuestionSources", () => {
     expect(options?.providerIds).toEqual(expect.arrayContaining(["brave", "academic"]));
     expect(options?.providerIds).not.toContain("local");
     expect(options).not.toHaveProperty("projectId");
+  });
+
+  it("only requests academic source ids that have registered fetchers", async () => {
+    const discover = vi.spyOn(discoveryRegistry, "discover").mockResolvedValue({
+      results: [],
+      diagnostics: { providers: [], coverageGaps: [], redundantRecordCount: 0, uniqueProviderCount: 0, selectedProviderCount: 0 }
+    });
+    await discoverQuestionSources({ query: "hyperdimensional computing knowledge graph reasoning" });
+    const sourceIds = discover.mock.calls[0][3]?.sourceIds ?? [];
+    expect(sourceIds.length).toBeGreaterThan(0);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(resolveAcademicProviderSelection(sourceIds).map((provider) => provider.id).sort()).toEqual([...sourceIds].sort());
+    expect(warn).not.toHaveBeenCalled();
   });
 });

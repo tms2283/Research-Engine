@@ -444,8 +444,13 @@ export function resolveAcademicProviderSelection(sourceIds?: string[]): Academic
 
   const selected = new Set(sourceIds);
   const unknown = [...selected].filter((sourceId) => !ACADEMIC_PROVIDER_FETCHERS[sourceId]);
-  if (unknown.length) throw new Error(`Unknown academic source id: ${unknown.join(", ")}`);
-  return active.filter((provider) => selected.has(provider.id));
+  if (unknown.length) {
+    // One unknown id must not take down the whole academic index; skip it loudly instead.
+    console.warn(`Skipping unknown academic source id: ${unknown.join(", ")}`);
+  }
+  const chosen = active.filter((provider) => selected.has(provider.id));
+  if (!chosen.length) throw new Error(`Unknown academic source id: ${unknown.join(", ")}`);
+  return chosen;
 }
 
 export async function discoverAcademicIndexReport(query: string, limit: number, options: AcademicDiscoveryOptions = {}): Promise<AcademicDiscoveryReport> {
