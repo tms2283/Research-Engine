@@ -1,22 +1,25 @@
-# Research Workbench v2.0
+# Research Workbench
 
-Standalone, local-first Research Workbench UI powered by a modular Research Engine.
+[![CI](https://github.com/tms2283/Research-Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/tms2283/Research-Engine/actions/workflows/ci.yml)
 
-## 🚀 Release v2.0
-This milestone represents the completion of a production-grade code audit, featuring:
-- **Parallelized Ingestion:** 10x faster document intake.
-- **Optimized SQL:** Resolved N+1 query patterns and God Object technical debt.
-- **Enhanced Safety:** Robust validation logic and sanitized error handling.
-- **Full Type Safety:** Comprehensive linter integration and 100% test pass rate.
+**A local-first research workbench: find and ingest sources, build an evidence-weighted knowledge graph, and ask questions that are answered from your own corpus, with local models first and nothing leaving your machine without explicit approval.**
 
-Naming convention:
-- **Research Workbench** is the hands-on app surface for reading, organizing, asking, and building research outputs.
-- **Research Engine** is the reusable backend/core intended to plug into a future orchestrator OS or sibling apps.
+Think NotebookLM's grounded Q&A, Obsidian's linked notes, and a systematic-review toolkit in one desktop-class app, with no account and your data in a local SQLite store.
+
+**Highlights**
+- **Discovery → ingestion → graph:** multi-provider academic source discovery, citation snowballing, format extractors (PDF, JATS XML and more), and a knowledge graph with metrics, diffs, time travel and what-if views.
+- **Evidence you can audit:** source appraisal, risk-of-bias and certainty grading, independent verification runs, claim and forecast ledgers, and a coverage ledger that says what the corpus *doesn't* know.
+- **Model-agnostic cognition router:** generation goes local first (Ollama), and escalates to frontier models only through an **egress gate** that requires a per-project decision before any synthesis leaves the machine.
+- **Autonomous research agents:** auto-research runs with streaming reports, a Concierge that runs public web research alongside project Q&A, and an agent API (OpenAPI) for external orchestrators.
+- **13 workspace surfaces:** Reader, Notebook, Evidence, Graph, Insight, Canvas, Search, Outputs, Learning, Agents, Auto-Research, Concierge and Settings.
+
+**Engineering:** React + Vite client, Express API, Zod contracts shared between client and server, SQLite with versioned migrations, **613 tests across 123 files** (Vitest), CI on every push.
+
+Naming: **Research Workbench** is the app; **Research Engine** is the reusable backend core it's built on.
 
 ## Run
 
-```powershell
-cd L:\AIS\schmoco-research-engine\v2
+```bash
 npm install
 npm run dev
 ```
@@ -55,7 +58,6 @@ v2/
 ├── scripts/             # QA, build, launcher utilities
 ├── docs/                # Specs, runbooks, archive (see docs/README.md)
 ├── harness/             # User-test session notes + app-config.toml
-├── HANDOFF.md           # Session handoff (read first)
 ├── MASTER_PLAN.md       # Remaining work by phase
 ├── TODO.md              # Pointer to docs/TODO_PROGRESS.md
 └── package.json

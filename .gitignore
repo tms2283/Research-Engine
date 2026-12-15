@@ -20,3 +20,12 @@ inspect_db.js
 rename_bak.js
 test_utils.js
 lint_output.txt
+
+# AI-assistant session state (kept local)
+HANDOFF.md
+Memory.md
+MEMORY.md
+CLAUDE.md
+.claude/
+harness/notes/sessions/
+*.log
