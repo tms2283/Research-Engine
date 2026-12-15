@@ -6,6 +6,7 @@ import { getDb } from "./db/index";
 import { createApp } from "./app";
 import { bootstrapEmbeddingProvider } from "./hub/embeddings";
 import { startBackgroundJobProcessor } from "./hub/jobs";
+import { startWatchlistScheduler } from "./hub/locatorWatchlists";
 
 ensureDataDirs();
 getDb();
@@ -13,6 +14,7 @@ void bootstrapEmbeddingProvider().then((provider) => {
   console.log(`Embedding provider active: ${provider}`);
 });
 startBackgroundJobProcessor();
+startWatchlistScheduler();
 
 const app = createApp();
 

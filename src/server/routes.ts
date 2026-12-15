@@ -154,6 +154,7 @@ import {
   locateSources,
   planLocatorQuery,
   runWatchlist,
+  runDueLocatorWatchlists,
   testProvider,
   updateClaim,
   updateProject,
@@ -365,7 +366,8 @@ apiRouter.get("/projects/:id/watchlists", (req, res) => asyncRoute(async () => l
 apiRouter.post("/projects/:id/watchlists", (req, res) => asyncRoute(async () => createWatchlist({ ...req.body, projectId: req.params.id }), res));
 apiRouter.patch("/projects/:projectId/watchlists/:id", (req, res) => asyncRoute(async () => updateWatchlist(req.params.projectId, req.params.id, req.body), res));
 apiRouter.delete("/projects/:projectId/watchlists/:id", (req, res) => asyncRoute(async () => deleteWatchlist(req.params.projectId, req.params.id), res));
-apiRouter.post("/projects/:projectId/watchlists/:id/run", (req, res) => asyncRoute(async () => runWatchlist(req.params.projectId, req.params.id), res));
+apiRouter.post("/projects/:projectId/watchlists/:id/run", (req, res) => asyncRoute(async () => runWatchlist(req.params.projectId, req.params.id, req.body), res));
+apiRouter.post("/projects/:id/watchlists/run-due", (req, res) => asyncRoute(async () => runDueLocatorWatchlists(req.params.id, req.body ?? {}), res));
 
 apiRouter.get("/synthesis/frameworks", (_req, res) => asyncRoute(async () => listSynthesisFrameworks(), res));
 apiRouter.get("/thinking/methods", (req, res) =>

@@ -196,7 +196,7 @@ describe("release drills — schema upgrade preserves project data", () => {
     ).toBeUndefined();
 
     const result = runMigrations(db);
-    expect(result.applied).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    expect(result.applied).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
     expect(result.current).toBe(CURRENT_SCHEMA_VERSION);
 
     const project = db.prepare("select name, description, egress_mode from projects where id = ?")

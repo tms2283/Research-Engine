@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "status": "pass",
+  "head": "3dc3726aff893889e70fd4dbc421af8b176ec612",
+  "generated_at": "2026-10-29T17:35:50Z",
+  "summary": "releaseDrills.test.ts round-trips SQLite through backupData and restoreData in a temporary directory. That drill ran inside npm test on 2026-10-29 (119 files, 595 tests, exit 0). It did not overwrite the live .rcc-data directory."
+}

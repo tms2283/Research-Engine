@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "status": "pass",
+  "head": "3dc3726aff893889e70fd4dbc421af8b176ec612",
+  "generated_at": "2026-10-29T17:35:50Z",
+  "summary": "GET /api/health returns status ok and a semver version. POST /api/ais/define with an empty body returns 200 and a definition string. POST /api/pop/capture rejects an empty body. An untrusted Host returns 403 untrusted_host. The agent OpenAPI document is openapi 3.1.0 with info.version 1.0.0. gateSurfaces.test.ts passed inside npm test on 2026-10-29 (119 files, 595 tests, exit 0)."
+}

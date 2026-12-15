@@ -585,6 +585,20 @@ export const MIGRATIONS: Migration[] = [
         `);
       }
     }
+  },
+  {
+    version: 17,
+    label: "watchlist-standing-egress-and-auto-ingest",
+    up: (db) => {
+      const columns = db.prepare("pragma table_info(locator_watchlists)").all() as Array<{ name: string }>;
+      if (!columns.length) return;
+      if (!columns.some((column) => column.name === "standing_egress_approval")) {
+        db.exec("alter table locator_watchlists add column standing_egress_approval integer not null default 0");
+      }
+      if (!columns.some((column) => column.name === "auto_ingest")) {
+        db.exec("alter table locator_watchlists add column auto_ingest integer not null default 0");
+      }
+    }
   }
 ];
 

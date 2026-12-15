@@ -3,9 +3,28 @@ import { isIP } from "node:net";
 import { Agent, buildConnector, fetch as undiciFetch } from "undici";
 import { isBlockedHost } from "../utils";
 
-const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
+const MB = 1024 * 1024;
+const DEFAULT_MAX_BYTES = envBytes("RCC_MAX_PAGE_MB", 5);
+/** Scientific PDFs are routinely 10-40 MB; the HTML page cap is far too small for them. */
+const DEFAULT_PDF_MAX_BYTES = envBytes("RCC_MAX_PDF_MB", 64);
 const ROBOTS_MAX_BYTES = 512 * 1024;
 const MAX_REDIRECTS = 4;
+const FETCH_TIMEOUT_MS = 90_000;
+const ROBOTS_TIMEOUT_MS = 10_000;
+
+function envBytes(name: string, fallbackMb: number): number {
+  const parsed = Number(process.env[name]);
+  return (Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackMb) * MB;
+}
+
+export interface RemoteBodyLimits {
+  maxBytes: number;
+  pdfMaxBytes: number;
+}
+
+function limitForContentType(contentType: string | null | undefined, limits: RemoteBodyLimits): number {
+  return /application\/pdf/i.test(contentType || "") ? Math.max(limits.pdfMaxBytes, limits.maxBytes) : limits.maxBytes;
+}
 
 export interface ResolvedAddress {
   address: string;
@@ -27,8 +46,9 @@ export const remoteNetworkPolicy = {
   fetch: async (
     url: string,
     init: RequestInit | undefined,
-    pinned: PinnedRemoteTarget
-  ): Promise<Response> => fetchPinned(url, init, pinned)
+    pinned: PinnedRemoteTarget,
+    limits?: RemoteBodyLimits
+  ): Promise<Response> => fetchPinned(url, init, pinned, limits)
 };
 
 export interface RemoteResource {
@@ -42,9 +62,13 @@ export interface RemoteResource {
 
 export async function fetchRemoteResource(
   inputUrl: string,
-  options: { maxBytes?: number; checkRobots?: boolean } = {}
+  options: { maxBytes?: number; pdfMaxBytes?: number; checkRobots?: boolean; timeoutMs?: number } = {}
 ): Promise<RemoteResource> {
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
+  const limits: RemoteBodyLimits = {
+    maxBytes,
+    pdfMaxBytes: options.pdfMaxBytes ?? (options.maxBytes === undefined ? DEFAULT_PDF_MAX_BYTES : maxBytes)
+  };
   const requested = await assertSafeRemoteUrl(inputUrl, false);
 
   if (options.checkRobots !== false && !(await isAllowedByRobots(requested.url))) {
@@ -61,9 +85,10 @@ export async function fetchRemoteResource(
           Accept: "text/html,application/xhtml+xml,application/pdf,text/plain;q=0.9,*/*;q=0.1",
           "User-Agent": "ResearchWorkbench/2.0 (+local user-directed ingestion)"
         },
-        signal: AbortSignal.timeout(20_000)
+        signal: AbortSignal.timeout(options.timeoutMs ?? FETCH_TIMEOUT_MS)
       },
-      current
+      current,
+      limits
     );
 
     if (response.status >= 300 && response.status < 400) {
@@ -78,7 +103,7 @@ export async function fetchRemoteResource(
     const finalTarget = await assertSafeRemoteUrl(responseUrl, response.redirected || responseUrl !== current.url);
     if (!response.ok) throw new Error(`Remote source returned HTTP ${response.status}`);
 
-    const bytes = await readBoundedBody(response, maxBytes);
+    const bytes = await readBoundedBody(response, limitForContentType(response.headers?.get?.("content-type"), limits));
     return {
       requestedUrl: requested.url,
       finalUrl: finalTarget.url,
@@ -159,7 +184,8 @@ export function selectPinnedAddress(addresses: ResolvedAddress[]): ResolvedAddre
 async function fetchPinned(
   url: string,
   init: RequestInit | undefined,
-  pinned: PinnedRemoteTarget
+  pinned: PinnedRemoteTarget,
+  limits: RemoteBodyLimits = { maxBytes: DEFAULT_MAX_BYTES, pdfMaxBytes: DEFAULT_PDF_MAX_BYTES }
 ): Promise<Response> {
   const target = selectPinnedAddress(pinned.addresses);
   if (!target) throw new Error("That URL is not allowed for local security reasons");
@@ -187,9 +213,31 @@ async function fetchPinned(
       signal: init?.signal as AbortSignal | undefined,
       dispatcher: agent
     });
-    return response as unknown as Response;
+    // Buffer the body while the pinned agent is still alive. Returning the live
+    // response and then closing the agent deadlocks: agent.close() waits for the
+    // in-flight body, and the caller cannot read that body until we return.
+    const headers = new Headers();
+    response.headers.forEach((value, key) => headers.append(key, value));
+    let body: Buffer | null = null;
+    if (response.ok && response.status !== 204 && response.status !== 205) {
+      body = await readBoundedBody(
+        response as unknown as Response,
+        limitForContentType(headers.get("content-type"), limits)
+      );
+    } else {
+      await response.body?.cancel().catch(() => undefined);
+    }
+    // The buffered body is already decoded and complete; stale framing headers would mislead callers.
+    headers.delete("content-encoding");
+    headers.delete("content-length");
+    headers.delete("transfer-encoding");
+    return new Response(body as unknown as BodyInit | null, {
+      status: response.status,
+      statusText: response.statusText,
+      headers
+    });
   } finally {
-    await agent.close();
+    await agent.destroy().catch(() => undefined);
   }
 }
 
@@ -197,7 +245,7 @@ async function isAllowedByRobots(targetUrl: string): Promise<boolean> {
   const target = new URL(targetUrl);
   const robotsUrl = new URL("/robots.txt", target.origin).toString();
   try {
-    const resource = await fetchRemoteResource(robotsUrl, { maxBytes: ROBOTS_MAX_BYTES, checkRobots: false });
+    const resource = await fetchRemoteResource(robotsUrl, { maxBytes: ROBOTS_MAX_BYTES, checkRobots: false, timeoutMs: ROBOTS_TIMEOUT_MS });
     const text = resource.bytes.toString("utf8");
     const disallowed = disallowedPathsForWorkbench(text);
     return !disallowed.some((prefix) => prefix && target.pathname.startsWith(prefix));
@@ -230,7 +278,7 @@ function disallowedPathsForWorkbench(robotsText: string): string[] {
 
 async function readBoundedBody(response: Response, maxBytes: number): Promise<Buffer> {
   const declaredLength = Number(response.headers?.get?.("content-length") || 0);
-  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) throw payloadTooLarge();
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) throw payloadTooLarge(maxBytes);
 
   if (response.body?.getReader) {
     const reader = response.body.getReader();
@@ -243,7 +291,7 @@ async function readBoundedBody(response: Response, maxBytes: number): Promise<Bu
       total += chunk.byteLength;
       if (total > maxBytes) {
         await reader.cancel().catch(() => undefined);
-        throw payloadTooLarge();
+        throw payloadTooLarge(maxBytes);
       }
       chunks.push(chunk);
     }
@@ -253,10 +301,11 @@ async function readBoundedBody(response: Response, maxBytes: number): Promise<Bu
   const bytes = typeof response.arrayBuffer === "function"
     ? Buffer.from(await response.arrayBuffer())
     : Buffer.from(await response.text(), "utf8");
-  if (bytes.byteLength > maxBytes) throw payloadTooLarge();
+  if (bytes.byteLength > maxBytes) throw payloadTooLarge(maxBytes);
   return bytes;
 }
 
-function payloadTooLarge() {
-  return new Error("Fetched page is larger than the 5 MB local ingestion limit");
+function payloadTooLarge(maxBytes: number) {
+  const mb = Math.round((maxBytes / MB) * 10) / 10;
+  return new Error(`Fetched page is larger than the ${mb} MB local ingestion limit`);
 }

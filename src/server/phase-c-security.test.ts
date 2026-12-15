@@ -103,10 +103,15 @@ describe("Phase C Security & Privacy Hardening", () => {
     });
 
     it("enforces payload size limits for web ingestion", async () => {
-      vi.spyOn(remoteNetworkPolicy, "fetch").mockResolvedValue(mockTextResponse("A".repeat(10 * 1024 * 1024), {
-        contentType: "text/plain",
-        contentLength: 10 * 1024 * 1024
-      }));
+      vi.spyOn(remoteNetworkPolicy, "fetch").mockImplementation(async (url) => {
+        if (String(url).endsWith("/robots.txt")) {
+          return mockTextResponse("User-agent: *\nAllow: /\n", { contentType: "text/plain" });
+        }
+        return mockTextResponse("A".repeat(10 * 1024 * 1024), {
+          contentType: "text/plain",
+          contentLength: 10 * 1024 * 1024
+        });
+      });
 
       await expect(ingestSource({
         projectId: handle.projectId,

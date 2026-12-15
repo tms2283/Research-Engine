@@ -8,7 +8,7 @@ describe("schema migrations", () => {
     const db = new Database(":memory:");
     const result = runMigrations(db);
 
-    expect(result.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    expect(result.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
     expect(result.current).toBe(CURRENT_SCHEMA_VERSION);
     expect(getSchemaVersion(db)).toBe(CURRENT_SCHEMA_VERSION);
   });
@@ -22,10 +22,10 @@ describe("schema migrations", () => {
       "select version, label from schema_migrations where version = ?"
     ).get(CURRENT_SCHEMA_VERSION) as { version: number; label: string } | undefined;
 
-    expect(result.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    expect(result.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
     expect(row).toMatchObject({
       version: CURRENT_SCHEMA_VERSION,
-      label: "room-turns-on-lines"
+      label: "watchlist-standing-egress-and-auto-ingest"
     });
   });
 

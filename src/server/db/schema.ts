@@ -551,6 +551,8 @@ create table if not exists locator_watchlists (
   authorized_scope_json text not null default '{}',
   enabled integer not null default 1,
   interval_minutes integer not null default 60,
+  standing_egress_approval integer not null default 0,
+  auto_ingest integer not null default 0,
   last_run_at text,
   last_run_id text references locator_runs(id) on delete set null,
   created_at text not null,

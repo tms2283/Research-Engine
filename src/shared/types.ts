@@ -305,10 +305,20 @@ export interface LocatorWatchlist {
   authorizedScope: Record<string, unknown>;
   enabled: boolean;
   intervalMinutes: number;
+  standingEgressApproval: boolean;
+  autoIngest: boolean;
   lastRunAt: string | null;
   lastRunId: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface LocatorWatchlistIngestOutcome {
+  url: string;
+  title: string;
+  status: "ingested" | "failed";
+  sourceId?: string;
+  error?: string;
 }
 
 export interface LocatorWatchlistEvent {
@@ -328,6 +338,11 @@ export interface LocatorWatchlistRunSummary {
   newResults: number;
   updatedResults: number;
   events: LocatorWatchlistEvent[];
+  /** True when external discovery ran; false when policy or missing approval kept the run local. */
+  externalSearched: boolean;
+  warnings: string[];
+  ingested: LocatorWatchlistIngestOutcome[];
+  graph?: { nodeCount: number; edgeCount: number };
 }
 
 export type LocateMode = "general" | "omni_locator" | "provider_specific" | "academic" | "code" | "public_records" | "vulnerability" | "packages" | "blockchain" | "images" | "archives" | "infrastructure" | "web" | "all" | "security_research";

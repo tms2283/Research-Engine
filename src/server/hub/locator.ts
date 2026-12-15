@@ -1,4 +1,5 @@
 import { locateSourcesSchema } from "../../shared/contracts";
+import { extractDoi, relevanceScore, isLowRelevance } from "./locatorQuality";
 import {
   DiscoveryResult,
   LocatorQueryVariant,
@@ -152,7 +153,7 @@ export async function locateSources(input: unknown): Promise<LocateResponse> {
 
   const response: LocateResponse = {
     runId: id("loc"),
-    results: merged.results.map(r => mapDiscoveryToLocateResult(r, queryPlan.variants[0], policyNotes, guardrail, parsed.intent || "general", providerContext.authorizedScope?.domains || [])),
+    results: merged.results.map(r => mapDiscoveryToLocateResult(r, queryPlan.variants[0], policyNotes, guardrail, parsed.intent || "general", providerContext.authorizedScope?.domains || [], parsed.query)),
     warnings: Array.from(warnings),
     diagnostics: {
       intent: parsed.intent || "general",
@@ -183,8 +184,14 @@ function mapDiscoveryToLocateResult(
   policyNotes: Set<string>,
   guardrail: GuardrailState,
   intent: LocateIntent,
-  authorizedDomains: string[]
+  authorizedDomains: string[],
+  originalQuery = ""
 ): LocateResult {
+  const doi = extractDoi(result.uri, result.title, result.description);
+  // Only external discovery is judged for relevance; the user's own library is trusted as-is.
+  const isExternal = ((result as any).locatorHints?.providerClass || variant.providerClass) !== "local_index";
+  const relevance = originalQuery ? relevanceScore(originalQuery, result.title, result.description, result.uri) : 1;
+  const lowRelevance = isExternal && result.sourceId !== "manual_seed" && Boolean(originalQuery) && isLowRelevance(originalQuery, result.title, result.description, result.uri);
   const securityTags = [...new Set([
     ...securityTagsFor(result.title),
     ...(result.uri ? securityTagsFor(result.uri) : []),
@@ -209,11 +216,14 @@ function mapDiscoveryToLocateResult(
     snippet: result.description || result.content || "",
     sourceType,
     provider: result.sourceId,
-    confidence: clampConfidence(result.score || 0.5),
+    confidence: clampConfidence((result.score || 0.5) * (lowRelevance ? 0.5 : 1)),
     recommendedHandler: routing.handler,
     recommendedHandlerReason: routing.reason,
     locatorHints: {
       ...originalHints,
+      doi,
+      relevance: Math.round(relevance * 100) / 100,
+      ...(lowRelevance ? { lowRelevance: true } : {}),
       sourceName: result.sourceName,
       dedupeKey: result.dedupeKey,
       trustLabel: result.trustLabel,

@@ -190,3 +190,15 @@ Set `ELEVENLABS_API_KEY` and optional `ELEVENLABS_VOICE_A` / `ELEVENLABS_VOICE_B
 - [QA Audit Skill](docs/QA-SKILL.md)
 - [Sample Demo Projects](docs/SAMPLE_DEMO_PROJECTS.md)
 - [OmniDL Locator Integration](docs/OMNIDL_LOCATOR_INTEGRATION.md)
+
+## Periodic watchlist scanning
+
+Watchlists can keep a project's sources and knowledge graph current without a click:
+
+- Create or PATCH a watchlist with `standingEgressApproval: true` (lets scheduled runs reach external providers; the project's egress mode must be `allow_configured_providers`) and `autoIngest: true` (ingests up to 10 new results per run, then resyncs the graph). Both default to off.
+- The scheduler runs inside the API server. `RCC_WATCHLIST_TICK_MINUTES` (default 5) sets how often it looks for due watchlists; `RCC_WATCHLIST_SCHEDULER=off` disables it.
+- Manual triggers: `POST /api/projects/:id/watchlists/:watchlistId/run` and `POST /api/projects/:id/watchlists/run-due`.
+- Open-access full text is preferred when known: arXiv abs pages map to the PDF and PMC articles to Europe PMC's JATS XML (PMC itself disallows crawlers). Video and social hosts are never auto-ingested.
+- Limits: `RCC_MAX_PAGE_MB` (default 5), `RCC_MAX_PDF_MB` (default 64).
+- OmniDL: `OMNIDL_URL` (default `http://127.0.0.1:7777`); the bearer token is read from `OMNIDL_TOKEN` or the daemon's local `/setup` handshake.
+- Locate results carry `locatorHints.doi` and `locatorHints.relevance`; clearly off-topic external results get `lowRelevance: true` and are skipped by auto-ingest.

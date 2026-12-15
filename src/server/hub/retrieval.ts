@@ -436,7 +436,7 @@ Return markdown with inline citations.`;
       )
     : null;
   const generatedAnswer = generatedResult?.text ?? null;
-  const answer = generatedAnswer || buildFallbackAnswer(question, searchResults);
+  const answer = generatedAnswer || buildFallbackAnswer(question, searchResults, providerAllowed);
 
   const groundingHeuristic = validateGrounding(answer, searchResults);
   const semanticGrounding = providerAllowed
@@ -579,8 +579,15 @@ function recordChatAudit(
   return auditId;
 }
 
-function buildFallbackAnswer(question: string, passages: SearchResult[]) {
-  const bullets = passages.slice(0, 5).map((passage, index) => `- [S${index + 1}] ${passage.content.slice(0, 220)}…`);
+function buildFallbackAnswer(question: string, passages: SearchResult[], egressAllowed = false) {
+  const bullets = passages.slice(0, 5).map((passage, index) => {
+    const text = passage.content.replace(/\s+/g, " ").trim();
+    return `- [S${index + 1}] ${text.length > 220 ? `${text.slice(0, 220).trimEnd()}...` : text}`;
+  });
+  // Say why no model ran: an approved-egress run with no reachable provider is a configuration issue, not a policy one.
+  const why = egressAllowed
+    ? "no model provider produced an answer (none configured or reachable: set a Gemini/Anthropic key or start the local model server). These are the retrieved passages, not a synthesized answer."
+    : "this summary stays on the machine because egress was not approved.";
   return [
     "## Grounded summary (local fallback)",
     "",
@@ -588,10 +595,9 @@ function buildFallbackAnswer(question: string, passages: SearchResult[]) {
     "",
     bullets.join("\n"),
     "",
-    "_A named model did not run. This summary stays on the machine because egress was not approved._"
+    `_A named model did not run: ${why}_`
   ].join("\n");
 }
-
 export async function explainSelection(input: unknown) {
   const parsed = explainSelectionSchema.parse(input);
   const level = (parsed as { level?: string }).level || parsed.depthMode || "student";

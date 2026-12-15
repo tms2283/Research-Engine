@@ -335,7 +335,8 @@ export const graphQuerySchema = z.object({
   refId: z.string().min(1).max(120).optional(),
   centerNodeId: z.string().min(1).max(120).optional(),
   depth: z.coerce.number().int().min(1).max(4).optional(),
-  sync: z.preprocess((value) => coerceQueryBoolean(value, true), z.boolean()),
+  // .default(true): under Zod 4 a missing key never reaches preprocess, so without it every plain GET /graph was a 400.
+  sync: z.preprocess((value) => coerceQueryBoolean(value, true), z.boolean()).default(true),
   limit: z.coerce.number().int().min(10).max(500).default(200),
   asOf: z.string().min(10).max(40).optional(),
   constellationProjectIds: z.preprocess((value) => {
@@ -627,7 +628,20 @@ export const createLocatorWatchlistSchema = z.object({
   sourceIds: z.array(z.string()).default([]),
   authorizedScope: z.record(z.string(), z.unknown()).default({}),
   enabled: z.boolean().default(true),
-  intervalMinutes: z.number().int().min(60).default(1440)
+  intervalMinutes: z.number().int().min(60).default(1440),
+  /**
+   * Opt-in standing approval for this watchlist's query to reach configured
+   * external discovery providers on unattended (scheduled) runs. Only the
+   * query text leaves the machine, and only when the project's egress mode is
+   * allow_configured_providers. Default off: runs stay local.
+   */
+  standingEgressApproval: z.boolean().default(false),
+  /** Ingest newly discovered results into the project and resync its graph. */
+  autoIngest: z.boolean().default(false)
+});
+
+export const runLocatorWatchlistSchema = z.object({
+  egress: egressControlSchema.optional()
 });
 
 export const updateLocatorWatchlistSchema = createLocatorWatchlistSchema.partial();

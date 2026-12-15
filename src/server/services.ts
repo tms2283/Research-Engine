@@ -102,6 +102,7 @@ import {
   updateWatchlist as modUpdateWatchlist,
   deleteWatchlist as modDeleteWatchlist,
   runWatchlist as modRunWatchlist,
+  runDueLocatorWatchlists as modRunDueLocatorWatchlists,
   chatSources as modChatSources,
   hybridSearch as modHybridSearch,
   getRetrievalConfig as modGetRetrievalConfig,
@@ -440,7 +441,8 @@ export async function listLocatorRuns(projectId: string) { return modListLocator
 export async function createWatchlist(input: unknown) { return modCreateWatchlist(input); }
 export async function updateWatchlist(projectId: string, id: string, input: unknown) { return modUpdateWatchlist(projectId, id, input); }
 export async function deleteWatchlist(projectId: string, id: string) { return modDeleteWatchlist(projectId, id); }
-export async function runWatchlist(projectId: string, id: string) { return modRunWatchlist(projectId, id); }
+export async function runWatchlist(projectId: string, id: string, options: unknown = {}) { return modRunWatchlist(projectId, id, options); }
+export async function runDueLocatorWatchlists(projectId: string, input: unknown = {}) { return modRunDueLocatorWatchlists(projectId, input); }
 export async function listPlugins() { return modListPlugins(); }
 export async function installPlugin(input: unknown) { return modInstallPlugin(input); }
 export async function listQualitySources() { return modListQualitySources(); }

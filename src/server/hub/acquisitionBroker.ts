@@ -11,6 +11,7 @@
 
 import { z } from "zod";
 import { captureViaOmniDL } from "./ingestion";
+import { omnidlBaseUrl, probeOmniDL } from "./omnidlClient";
 
 export const ACQUISITION_CONTRACT_VERSION = 1 as const;
 
@@ -60,7 +61,7 @@ export interface AcquisitionHealth {
 }
 
 function daemonBaseUrl(): string {
-  return (process.env.OMNIDL_URL || "http://localhost:7777").replace(/\/$/, "");
+  return omnidlBaseUrl();
 }
 
 /**
@@ -68,38 +69,14 @@ function daemonBaseUrl(): string {
  */
 export async function probeAcquisitionBroker(): Promise<AcquisitionHealth> {
   const baseUrl = daemonBaseUrl();
-  const started = Date.now();
-  try {
-    const response = await fetch(`${baseUrl}/health`, {
-      method: "GET",
-      signal: AbortSignal.timeout(4_000)
-    });
-    const latencyMs = Date.now() - started;
-    if (!response.ok) {
-      return {
-        contractVersion: ACQUISITION_CONTRACT_VERSION,
-        reachable: false,
-        baseUrl,
-        latencyMs,
-        message: `OmniDL health returned HTTP ${response.status}`
-      };
-    }
-    return {
-      contractVersion: ACQUISITION_CONTRACT_VERSION,
-      reachable: true,
-      baseUrl,
-      latencyMs,
-      message: `OmniDL reachable in ${latencyMs} ms`
-    };
-  } catch (error) {
-    return {
-      contractVersion: ACQUISITION_CONTRACT_VERSION,
-      reachable: false,
-      baseUrl,
-      latencyMs: Date.now() - started,
-      message: `OmniDL offline: ${error instanceof Error ? error.message : String(error)}`
-    };
-  }
+  const health = await probeOmniDL();
+  return {
+    contractVersion: ACQUISITION_CONTRACT_VERSION,
+    reachable: health.reachable,
+    baseUrl,
+    latencyMs: health.latencyMs,
+    message: health.message
+  };
 }
 
 /**

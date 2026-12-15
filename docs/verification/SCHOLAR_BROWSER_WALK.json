@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "status": "pass",
+  "head": "3dc3726aff893889e70fd4dbc421af8b176ec612",
+  "generated_at": "2026-10-29T17:35:50Z",
+  "summary": "npm run qa:e2e exit 0 on 2026-10-29 against http://127.0.0.1:8787 with headless Chromium: 57 passed, 0 warnings, 0 failed. Settings is a top-level button. More opens Reader. The walk used existing local projects and did not wipe .rcc-data. The server was stopped afterward. HANDOFF.md records that walk and keeps the 2026-07-29 and 2026-10-06 absences as history."
+}

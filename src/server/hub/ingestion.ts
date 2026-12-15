@@ -22,6 +22,7 @@ import { normalizeTextQuality } from "../textQuality";
 import { embedAndStorePassage } from "./embeddings";
 import { extractDocxText, extractEpubText, extractImageText, extractPdfText, extractXlsxTables } from "./formatExtractors";
 import { fetchRemoteResource } from "./remoteFetch";
+import { captureTextViaOmniDL } from "./omnidlClient";
 import { appraiseSource } from "./sourceAppraisal";
 import { normalizeExtractedEvidence } from "./evidenceNormalization";
 
@@ -35,7 +36,19 @@ export async function ingestSource(input: unknown): Promise<{ document: Document
   let metadata: Record<string, unknown> = { ...(parsed.metadata || {}) };
 
   if (!content && parsed.uri) {
-    const resource = await fetchRemoteResource(parsed.uri);
+    let resource: Awaited<ReturnType<typeof fetchRemoteResource>> | null = null;
+    try {
+      resource = await fetchRemoteResource(parsed.uri);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!OMNIDL_FALLBACK_PATTERN.test(message)) throw error;
+      const capture = await captureViaOmniDL(parsed.uri, { titleHint: parsed.title });
+      if (!capture.success) throw error;
+      content = capture.content;
+      kind = "web";
+      metadata = { ...metadata, capturedVia: "omnidl", directFetchError: message, requestedUrl: parsed.uri };
+    }
+    if (resource) {
     const isPdf = resource.contentType === "application/pdf" || new URL(resource.finalUrl).pathname.toLowerCase().endsWith(".pdf");
     kind = isPdf ? "pdf" : kind;
     metadata = {
@@ -53,6 +66,7 @@ export async function ingestSource(input: unknown): Promise<{ document: Document
       metadata.pdfExtracted = true;
     } else {
       content = resource.bytes.toString("utf8");
+    }
     }
   }
 
@@ -113,8 +127,10 @@ export async function ingestSource(input: unknown): Promise<{ document: Document
   }
 
   if ((kind === "web" || looksLikeHtml(content)) && content.includes("<")) {
-    content = extractMainTextFromHtml(content);
+    const jats = extractJatsText(content);
+    content = jats ?? extractMainTextFromHtml(content);
     metadata.htmlExtracted = true;
+    if (jats) metadata.jatsExtracted = true;
   }
   if (kind === "csv" && content) content = normalizeCsv(content, metadata);
   if (!content.trim()) throw new Error("No readable content was extracted from this source");
@@ -391,6 +407,30 @@ function extractionMethodFor(kind: SourceKind, providedContent: boolean, metadat
   return providedContent ? "manual" : "remote_fetch";
 }
 
+/**
+ * JATS full-text XML (PMC / Europe PMC): keep title, abstract and body only, one block per paragraph.
+ * Generic tag-stripping would fuse journal front matter, reference lists and tables into one run-on blob.
+ */
+export function extractJatsText(xml: string): string | null {
+  if (!/<article[\s>]/i.test(xml) || !/<body[\s>]/i.test(xml)) return null;
+  const $ = cheerio.load(xml, { xmlMode: true });
+  const blocks: string[] = [];
+  const push = (text: string) => {
+    const clean = text.replace(/\s+/g, " ").trim();
+    if (clean) blocks.push(clean);
+  };
+  push($("article-meta title-group article-title").first().text());
+  $("article-meta abstract").first().find("p").each((_, el) => push($(el).text()));
+  $("body").first().find("sec > title, p, caption").each((_, el) => {
+    const node = $(el);
+    if (node.is("p") && node.closest("table-wrap, fig").length) return;
+    const text = node.text();
+    push(node.is("title") ? `## ${text}` : text);
+  });
+  const joined = blocks.join("\n\n");
+  return joined.length > 200 ? joined : null;
+}
+
 export function extractMainTextFromHtml(html: string): string {
   const $ = cheerio.load(html);
   $("script, style, nav, footer, header, aside, noscript").remove();
@@ -406,29 +446,17 @@ export async function captureViaOmniDL(
   url: string,
   opts: { titleHint?: string } = {}
 ): Promise<{ content: string; title: string; success: boolean }> {
-  const daemonUrl = process.env.OMNIDL_URL || "http://localhost:7777";
   try {
-    const resp = await fetch(`${daemonUrl}/rpc`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: Date.now(),
-        method: "capture.from_url",
-        params: { url, hint: opts.titleHint }
-      })
-    });
-    if (!resp.ok) throw new Error(`OmniDL daemon ${resp.status}`);
-    const data = await resp.json() as { result?: { content?: string; text?: string; title?: string } };
-    const content = data.result?.content || data.result?.text || "";
-    const title = data.result?.title || opts.titleHint || new URL(url).hostname;
-    return { content, title, success: Boolean(content) };
+    const capture = await captureTextViaOmniDL(url, opts.titleHint);
+    return { content: capture.content, title: capture.title, success: capture.success };
   } catch (error) {
-    console.warn("[Scholar] OmniDL capture failed for", url, error instanceof Error ? error.message : String(error), "— falling back to inline.");
+    console.warn("[Scholar] OmniDL capture failed for", url, error instanceof Error ? error.message : String(error));
     return { content: "", title: opts.titleHint || "", success: false };
   }
 }
 
+/** Errors where a direct fetch was refused or stalled, so the OmniDL field agent is worth trying. */
+const OMNIDL_FALLBACK_PATTERN = /HTTP (401|403|429|451|503)|timeout|aborted/i;
 export async function refreshSource(sourceId: string, input: unknown = {}) {
   refreshSourceSchema.parse({ sourceId, ...(input as object) });
   const source = getSource(sourceId);

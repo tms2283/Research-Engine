@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "status": "pass",
+  "head": "3dc3726aff893889e70fd4dbc421af8b176ec612",
+  "generated_at": "2026-10-29T17:35:50Z",
+  "summary": "API listens on 127.0.0.1. An untrusted Host returns 403 untrusted_host in gateSurfaces.test.ts. Public web synthesis calls makeEgressDecision: local_only records deny and remoteAllowed false; allow_configured_providers with approved true records allow and remoteAllowed true. A stored unrestricted mode does not grant external egress. npm test on 2026-10-29: 119 files, 595 tests, exit 0, including egress and season1Truth."
+}

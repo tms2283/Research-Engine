@@ -409,6 +409,8 @@ export function rowWatchlist(row: Row): LocatorWatchlist {
     authorizedScope: parseJson<LocatorWatchlist["authorizedScope"]>(r.authorized_scope_json, {}),
     enabled: Boolean(r.enabled),
     intervalMinutes: Number(r.interval_minutes || 60),
+    standingEgressApproval: Boolean(r.standing_egress_approval),
+    autoIngest: Boolean(r.auto_ingest),
     lastRunAt: r.last_run_at ? String(r.last_run_at) : null,
     lastRunId: r.last_run_id ? String(r.last_run_id) : null,
     createdAt: String(r.created_at),

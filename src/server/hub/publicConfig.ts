@@ -7,7 +7,7 @@ export function getPublicConfig(host: string) {
     apiBaseUrl,
     aisPrefix: "/api/ais",
     version: APP_VERSION,
-    omnidlUrl: process.env.OMNIDL_URL || "http://localhost:7777",
+    omnidlUrl: process.env.OMNIDL_URL || "http://127.0.0.1:7777",
     extensionEndpoints: {
       define: `${apiBaseUrl}/api/ais/define`,
       explain: `${apiBaseUrl}/api/ais/explain`,
